@@ -83,7 +83,7 @@ class ConditionApplier
     private function applySingleFilter(Builder $query, string $name, mixed $value, array $allowed, Model $model): void
     {
         if (! isset($allowed[$name])) {
-            $this->delegate($query, $name, $value, $model);
+            $this->delegate($query, $name, $value, $allowed, $model);
 
             return;
         }
@@ -113,9 +113,16 @@ class ConditionApplier
     }
 
     /** Delegate an unrecognized field to the registered resolvers. */
-    private function delegate(Builder $query, string $name, mixed $value, Model $model): void
+    private function delegate(Builder $query, string $name, mixed $value, array $allowed, Model $model): void
     {
         if (str_contains($name, '.')) {
+            // Resolvers call the relation by this name, so only a relation with a declared field may reach them.
+            $prefix = strstr($name, '.', true).'.';
+
+            if (! array_any($allowed, static fn (mixed $config, string $field): bool => str_starts_with($field, $prefix))) {
+                return;
+            }
+
             foreach ($this->relationResolvers as $resolver) {
                 if ($resolver->resolveRelation($query, $name, $value, $model)) {
                     break;

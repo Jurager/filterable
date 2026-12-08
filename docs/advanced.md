@@ -78,7 +78,7 @@ Register via `addFieldResolver()` in the Filterable subclass constructor (see ab
 
 ## Custom Relation Resolvers
 
-A relation resolver intercepts dotted filter keys (`relation.column`) that are **not declared in `$filterable`**. Implement `RelationResolver` — return `true` if handled, `false` to pass to the next resolver:
+A relation resolver intercepts dotted filter keys (`relation.column`) that are **not declared in `$filterable`**, as long as `$filterable` declares some other field of that relation — a key naming anything else never reaches a resolver, since resolvers may call the relation by name. Implement `RelationResolver` — return `true` if handled, `false` to pass to the next resolver:
 
 ```php
 use Jurager\Filterable\Contracts\RelationResolver;

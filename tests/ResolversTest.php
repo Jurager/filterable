@@ -88,12 +88,33 @@ class ResolversTest extends TestCase
             }
         };
 
-        $filterable = new Filterable();
+        $filterable = new Filterable(['category.name' => ['eq']]);
         $filterable->addRelationResolver($resolver);
 
         $query = Post::query();
         $filterable->apply($query, ['category.custom' => 'Electronics']);
 
         $this->assertSame(['Expensive'], $query->pluck('title')->all());
+    }
+
+    public function test_relation_resolver_gets_only_relations_with_declared_fields(): void
+    {
+        $resolver = new class () implements RelationResolver {
+            public array $names = [];
+
+            public function resolveRelation(Builder $query, string $name, mixed $value, Model $model): bool
+            {
+                $this->names[] = $name;
+
+                return true;
+            }
+        };
+
+        $filterable = new Filterable(['category.name' => ['eq']]);
+        $filterable->addRelationResolver($resolver);
+
+        $filterable->apply(Post::query(), ['category.custom' => 'x', 'delete.custom' => 'x', 'cat.custom' => 'x']);
+
+        $this->assertSame(['category.custom'], $resolver->names);
     }
 }
