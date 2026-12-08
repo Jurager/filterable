@@ -20,20 +20,13 @@ class FilterParser
 
         $orGroups  = $this->extractOrGroups($raw);
         $andGroups = $this->extractAndGroups($raw);
-        $included  = $this->extractIncludedFilters($raw);
 
-        $raw = $this->flattenBracketFilters($this->removeEmptyValues($raw));
-
-        $cleanIncluded = [];
-        foreach ($included as $key => $v) {
-            if ($v !== null && $v !== '') {
-                $cleanIncluded[$key] = $v;
-            }
-        }
+        $filters  = self::flatten($this->removeEmptyValues($raw));
+        $included = $this->extractIncludedFilters($filters);
 
         $cleanOrGroups = [];
         foreach ($orGroups as $group) {
-            $cleaned = $this->flattenBracketFilters($this->removeEmptyValues($group));
+            $cleaned = self::flatten($this->removeEmptyValues($group));
             if (! empty($cleaned)) {
                 $cleanOrGroups[] = $cleaned;
             }
@@ -41,17 +34,17 @@ class FilterParser
 
         $cleanAndGroups = [];
         foreach ($andGroups as $group) {
-            $cleaned = $this->flattenBracketFilters($this->removeEmptyValues($group));
+            $cleaned = self::flatten($this->removeEmptyValues($group));
             if (! empty($cleaned)) {
                 $cleanAndGroups[] = $cleaned;
             }
         }
 
         return new ParsedFilters(
-            filters:   $raw,
+            filters:   $filters,
             orGroups:  $cleanOrGroups,
             andGroups: $cleanAndGroups,
-            included:  $cleanIncluded,
+            included:  $included,
             allowed:   $this->resolveAllowed($filterable),
         );
     }
@@ -106,18 +99,20 @@ class FilterParser
         return $value;
     }
 
-    /** Flatten bracket-format relation filters to dot notation. */
-    private function flattenBracketFilters(array $filters): array
+    /** Flatten bracket-format paths of any depth to dot notation; the later of two equal paths wins. */
+    public static function flatten(array $filters, string $prefix = ''): array
     {
         $result = [];
 
         foreach ($filters as $key => $value) {
-            if (is_string($key) && is_array($value) && ! array_is_list($value) && ! $this->allKeysAreOperators($value)) {
-                foreach ($value as $subKey => $subValue) {
-                    $result["{$key}.{$subKey}"] = $subValue;
+            $path = $prefix === '' ? $key : "{$prefix}.{$key}";
+
+            if (is_string($path) && is_array($value) && ! array_is_list($value) && ! self::allKeysAreOperators($value)) {
+                foreach (self::flatten($value, $path) as $nestedPath => $nestedValue) {
+                    $result[$nestedPath] = $nestedValue;
                 }
             } else {
-                $result[$key] = $value;
+                $result[$path] = $value;
             }
         }
 
@@ -125,7 +120,7 @@ class FilterParser
     }
 
     /** Check whether all keys in an array are known filter operator aliases. */
-    private function allKeysAreOperators(array $value): bool
+    private static function allKeysAreOperators(array $value): bool
     {
         if (empty($value)) {
             return false;
@@ -208,13 +203,13 @@ class FilterParser
         return $result;
     }
 
-    /** Extract and remove included relation filters from the raw filter array. */
-    private function extractIncludedFilters(array &$raw): array
+    /** Extract and remove included relation filters from the flattened filter array. */
+    private function extractIncludedFilters(array &$filters): array
     {
-        $included = ParsedFilters::extractIncluded($raw);
+        $included = ParsedFilters::extractIncluded($filters);
 
         foreach (array_keys($included) as $key) {
-            unset($raw[ParsedFilters::INCLUDED_PREFIX . $key]);
+            unset($filters[ParsedFilters::INCLUDED_PREFIX . $key]);
         }
 
         return $included;

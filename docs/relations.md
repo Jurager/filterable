@@ -36,7 +36,14 @@ Some HTTP clients cannot send dots in parameter names. The bracket format is equ
 filter[category][name][like]=phones
 ```
 
-The parser flattens bracket notation to dot notation before any processing, so `filter[category][name]` and `filter[category.name]` are interchangeable.
+The parser flattens bracket notation to dot notation before any processing, so `filter[category][name]` and `filter[category.name]` are interchangeable. This works at any depth, inside `or` / `and` groups, and for the [`included.` prefix](#filtered-eager-loading-included):
+
+```
+filter[tags][pivot][weight][gte]=5              →  filter[tags.pivot.weight][gte]=5
+filter[included][prices][price_type_id][in]=1   →  filter[included.prices.price_type_id][in]=1
+```
+
+A bracket segment named after an [operator](filtering.md#supported-operators) is read as that operator, so use the dot form for a relation or column with such a name. When a request names the same path in both forms, the one that comes later replaces the earlier one.
 
 ## Pivot Columns
 

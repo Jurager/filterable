@@ -6,7 +6,9 @@ namespace Jurager\Filterable\Tests;
 
 use Illuminate\Support\Facades\DB;
 use Jurager\Filterable\Filterable;
+use Jurager\Filterable\Support\ParsedFilters;
 use Jurager\Filterable\Tests\Fixtures\Post;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 class IncludedRelationsTest extends TestCase
 {
@@ -48,6 +50,43 @@ class IncludedRelationsTest extends TestCase
         $alpha = $posts->firstWhere('id', $this->alpha->id);
 
         $this->assertCount(1, $alpha->prices);
+    }
+
+    public static function bracketForms(): array
+    {
+        return [
+            'brackets only' => [['included' => ['prices' => ['price_type_id' => ['in' => [1]]]]]],
+            'dotted tail'   => [['included' => ['prices.price_type_id' => ['in' => [1]]]]],
+            'dotted prefix' => [['included.prices' => ['price_type_id' => ['in' => [1]]]]],
+        ];
+    }
+
+    #[DataProvider('bracketForms')]
+    public function test_included_bracket_notation_scopes_every_loading_path(array $filter): void
+    {
+        $queried = Post::query()->filter($filter)->get();
+        $single  = Post::query()->find($this->alpha->id)->loadIncludedRelations($filter);
+        $many    = Post::query()->whereKey($this->alpha->id)->get();
+
+        Post::loadIncludedRelationsForMany($many, $filter);
+
+        $this->assertCount(2, $queried);
+        $this->assertSame([150], $this->loadedAmounts($queried->firstWhere('id', $this->alpha->id)));
+        $this->assertSame([150], $this->loadedAmounts($single));
+        $this->assertSame([150], $this->loadedAmounts($many->first()));
+    }
+
+    public function test_a_later_included_condition_replaces_the_same_path_given_in_brackets(): void
+    {
+        $filter = [
+            'included'                      => ['prices' => ['price_type_id' => ['in' => [2]]]],
+            'included.prices.price_type_id' => ['eq' => 1],
+        ];
+
+        $posts = Post::query()->filter($filter)->get();
+
+        $this->assertSame(['prices.price_type_id' => ['eq' => 1]], ParsedFilters::extractIncluded($filter));
+        $this->assertSame([150], $this->loadedAmounts($posts->firstWhere('id', $this->alpha->id)));
     }
 
     public function test_without_included_prefix_relation_filter_constrains_main_query(): void

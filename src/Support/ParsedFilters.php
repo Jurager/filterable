@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Jurager\Filterable\Support;
 
+use Jurager\Filterable\Parsing\FilterParser;
+
 /** Value object representing parsed filter conditions. */
 readonly class ParsedFilters
 {
@@ -58,7 +60,7 @@ readonly class ParsedFilters
     {
         $included = [];
 
-        foreach ($filter as $key => $value) {
+        foreach (FilterParser::flatten($filter) as $key => $value) {
             if (is_string($key) && str_starts_with($key, self::INCLUDED_PREFIX)) {
                 $included[substr($key, strlen(self::INCLUDED_PREFIX))] = $value;
             }

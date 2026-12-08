@@ -11,6 +11,7 @@ use Jurager\Filterable\Exceptions\InvalidEncodingException;
 use Jurager\Filterable\Exceptions\OperatorNotAllowedException;
 use Jurager\Filterable\Exceptions\TooManyFiltersException;
 use Jurager\Filterable\Exceptions\TooManyValuesException;
+use Jurager\Filterable\Parsing\FilterParser;
 use Jurager\Filterable\Tests\Fixtures\Category;
 use Jurager\Filterable\Tests\Fixtures\Post;
 use Jurager\Filterable\Tests\Fixtures\Tag;
@@ -158,6 +159,40 @@ class FilteringTest extends TestCase
         $titles = Post::query()->filter(['tags.pivot.weight' => ['gte' => 5]])->pluck('title')->sort()->values();
 
         $this->assertSame(['Alpha Phone', 'Gamma Gadget'], $titles->all());
+    }
+
+    public function test_bracket_notation_reaches_any_depth(): void
+    {
+        $titles = Post::query()->filter(['tags' => ['pivot' => ['weight' => ['gte' => 5]]]])->pluck('title')->sort()->values();
+
+        $this->assertSame(['Alpha Phone', 'Gamma Gadget'], $titles->all());
+    }
+
+    public function test_bracket_notation_reaches_any_depth_inside_groups(): void
+    {
+        $titles = Post::query()
+            ->filter(['or' => [['tags' => ['pivot' => ['weight' => ['gte' => 10]]]], ['status' => 'draft']]])
+            ->pluck('title')->sort()->values();
+
+        $this->assertSame(['Alpha Phone', 'Beta Book'], $titles->all());
+    }
+
+    public function test_parser_flattens_paths_and_keeps_operator_maps_and_lists_as_values(): void
+    {
+        $parsed = (new FilterParser())->parse([
+            'parent' => ['categories' => ['id' => ['tree' => ['in' => '1,2']]], 'is_active' => '1'],
+            'prices' => [5 => ['gte' => '10']],
+            'id'     => ['in' => ['1', '2']],
+            'sku'    => ['a', 'b'],
+        ], []);
+
+        $this->assertSame([
+            'parent.categories.id' => ['tree' => ['in' => '1,2']],
+            'parent.is_active'     => '1',
+            'prices.5'             => ['gte' => '10'],
+            'id'                   => ['in' => ['1', '2']],
+            'sku'                  => ['a', 'b'],
+        ], $parsed->filters);
     }
 
     public function test_or_group(): void
