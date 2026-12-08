@@ -113,6 +113,10 @@ This also applies inside operator arrays and list values (`in`, `nin`).
 
 Filter keys and string values must be valid UTF-8, including inside operator arrays, lists, and groups. Malformed input returns HTTP 400 before any query is built.
 
+## Value Types
+
+Values are not checked against column types before the query runs. When PostgreSQL rejects a value sent in `filter` — a word for a number, an unreadable date, a number out of range — the response is HTTP 400 instead of 500. Database errors not caused by a filter value are left as they are. Other databases coerce such values silently.
+
 ## Limits
 
 | Property | Default | Description |
