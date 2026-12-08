@@ -161,6 +161,13 @@ class FilteringTest extends TestCase
         $this->assertSame(['Alpha Phone', 'Gamma Gadget'], $titles->all());
     }
 
+    public function test_a_column_only_the_pivot_has_needs_no_pivot_segment(): void
+    {
+        $titles = Post::query()->filter(['tags' => ['weight' => ['gte' => 5]]])->pluck('title')->sort()->values();
+
+        $this->assertSame(['Alpha Phone', 'Gamma Gadget'], $titles->all());
+    }
+
     public function test_bracket_notation_reaches_any_depth(): void
     {
         $titles = Post::query()->filter(['tags' => ['pivot' => ['weight' => ['gte' => 5]]]])->pluck('title')->sort()->values();

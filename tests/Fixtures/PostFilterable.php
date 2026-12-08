@@ -19,6 +19,7 @@ class PostFilterable extends Filterable
         'tags.name'             => ['eq', 'in'],
         'tags.id'               => ['eq', 'in'],
         'tags.pivot.weight'     => ['gte', 'lte'],
+        'tags.weight'           => ['gte', 'lte'],
         'prices.price_type_id'  => ['eq', 'in'],
         'prices.amount'         => ['gte', 'lte'],
     ];

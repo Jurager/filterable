@@ -61,6 +61,8 @@ protected array $filterable = [
 
 The package detects the `pivot` segment and issues a `wherePivot` condition on the join table.
 
+The segment can be left out for a column that the relation declares with `withPivot()` and the related table does not have: `'tags.weight'` then filters the join table too.
+
 ## Tree Scope
 
 For hierarchical models, use the `tree` operator to include a node and all its descendants:

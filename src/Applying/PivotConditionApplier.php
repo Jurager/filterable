@@ -47,7 +47,16 @@ class PivotConditionApplier
             $relation->getRelatedPivotKeyName(),
         ];
 
-        return in_array($column, $pivotKeys, true);
+        return in_array($column, $pivotKeys, true) || (count($parts) === 1 && $this->isPivotOnly($relation, $column));
+    }
+
+    /** Determine if a declared pivot column is missing from the related table. */
+    private function isPivotOnly(BelongsToMany $relation, string $column): bool
+    {
+        $related = $relation->getRelated();
+
+        return in_array($column, $relation->getPivotColumns(), true)
+            && ! $related->getConnection()->getSchemaBuilder()->hasColumn($related->getTable(), $column);
     }
 
     /** Apply a filter condition through a pivot table subquery. */
