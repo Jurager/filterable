@@ -10,7 +10,7 @@ use Jurager\Filterable\Concerns\HasFilterable;
 /**
  * Maps to the same table as Post, but — unlike Post — does not override
  * newFilterable(). Exercises HasFilterable's default FilterableFactory-based
- * wiring of $filterable/$sortable/$cache/$sanitizers straight off the model,
+ * wiring of $filterable/$sortable/$sanitizers straight off the model,
  * exactly as documented in docs/sanitization.md.
  */
 class Article extends Model

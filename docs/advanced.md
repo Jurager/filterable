@@ -126,9 +126,7 @@ class PriceWithTaxSortResolver implements SortResolver
 
 Do **not** add the field to `$sortable` — resolvers are only called for fields not listed there. The resolver itself is the declaration. The `$direction` argument is either `'asc'` or `'desc'`.
 
-## Route Model Binding
-
-`HasFilterable` overrides `resolveRouteBinding()` to support EAV attribute lookups: when the route key differs from the primary key and the model has a `whereAttribute()` scope (from `jurager/eav`), it looks the model up by that attribute instead of a plain column.
+## Models Bound to a Route
 
 `filter[included.*]` eager-loading (see [Filtered Eager-Loading](relations.md#filtered-eager-loading-included)) is applied by `filter()`, so a bound model comes without it. Load the scoped relations with `loadIncludedRelations()`:
 
@@ -150,43 +148,6 @@ public function show(Request $request, Product $product): JsonResponse
 ```
 
 Relations the model has already loaded are left as they are. For a collection fetched without `filter()`, such as search engine hits, `Product::loadIncludedRelationsForMany($products, $filter)` does the same with one query per relation for the whole collection.
-
-**Changing the lookup field**
-
-To look up by a field other than the primary key, override `getRouteKeyName()` on the model:
-
-```php
-public function getRouteKeyName(): string
-{
-    return 'slug';
-}
-```
-
-For models that support lookup by both primary key and an alternate field (e.g. accept either an integer ID or a slug), override `resolveRouteBinding()` directly:
-
-```php
-public function resolveRouteBinding($value, $field = null): ?static
-{
-    $field ??= ctype_digit((string) $value) ? $this->getKeyName() : 'slug';
-
-    return $this->where($field, $value)->first();
-}
-```
-
-If the alternate field is an EAV attribute (not a database column), use `whereAttribute()` instead of `where()`:
-
-```php
-public function resolveRouteBinding($value, $field = null): ?static
-{
-    $field ??= ctype_digit((string) $value) ? $this->getKeyName() : 'code';
-
-    if ($field !== $this->getKeyName() && method_exists($this, 'scopeWhereAttribute')) {
-        return $this->whereAttribute($field, $value)->first();
-    }
-
-    return parent::resolveRouteBinding($value, $field);
-}
-```
 
 ## Events
 

@@ -28,10 +28,6 @@ class Post extends Model
         'title' => 'trim',
     ];
 
-    protected array $cache = [
-        'tags' => ['posts_cache_test'],
-    ];
-
     public function category(): BelongsTo
     {
         return $this->belongsTo(Category::class);

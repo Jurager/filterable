@@ -17,7 +17,6 @@ Features:
 - OR / AND condition groups
 - Pagination with links that keep the filter and the sort
 - Field, relation, and sort resolver interfaces for custom SQL
-- Full-result caching (Redis / Memcached) with automatic tag-based invalidation
 - Custom field, relation, and sort resolvers for extending filter behaviour
 - Tree descendant expansion via the `tree` operator
 
@@ -70,7 +69,7 @@ GET /products?filter[status][in][]=active&filter[price][gte]=100&sort=-created_a
 
 ## Documentation
 
-To learn more about filtering, sorting, relations, caching, and advanced usage please go to the [Documentation](https://docs.gerassimov.me/filterable/).
+To learn more about filtering, sorting, relations, and advanced usage please go to the [Documentation](https://docs.gerassimov.me/filterable/).
 
 ## License
 

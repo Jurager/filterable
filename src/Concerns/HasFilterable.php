@@ -6,15 +6,13 @@ namespace Jurager\Filterable\Concerns;
 
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\Relation;
-use Jurager\Filterable\Cache\CachingConnection;
-use Jurager\Filterable\Cache\FilterableCacheObserver;
 use Jurager\Filterable\Filterable;
 use Jurager\Filterable\FilterableFactory;
 use Jurager\Filterable\Scopes\PendingFilterScope;
 use Jurager\Filterable\Scopes\PendingSortScope;
 use Jurager\Filterable\Support\ParsedFilters;
 
-/** Provide filtering, sorting, and caching capabilities to Eloquent models. */
+/** Provide filtering and sorting capabilities to Eloquent models. */
 trait HasFilterable
 {
     /** Global scope key under which the pending filter scope is registered. */
@@ -23,40 +21,11 @@ trait HasFilterable
     /** Global scope key under which the pending sort scope is registered. */
     public const string SORT_SCOPE = '_filterable_sort';
 
-    /**
-     * Track observed models to prevent duplicate listeners.
-     *
-     * @var array<class-string, true>
-     */
-    private static array $filterableObserved = [];
-
     /** Cached Filterable definition instance. */
     private ?Filterable $filterableInstance = null;
 
     /** @var array<string, mixed> Constraints awaiting the next sort() call on this model instance. */
     private array $pendingSortContext = [];
-
-    /** Boot the trait to attach the cache observer. */
-    protected static function bootHasFilterable(): void
-    {
-        $class = static::class;
-
-        static::whenBooted(static function () use ($class): void {
-            if (isset(self::$filterableObserved[$class])) {
-                return;
-            }
-
-            self::$filterableObserved[$class] = true;
-
-            $class::observe(new FilterableCacheObserver());
-        });
-    }
-
-    /** Get the cache configuration for the model. */
-    public function filterableCacheConfig(): array
-    {
-        return $this->filterablePropertyArray('cache');
-    }
 
     /**
      * Get the fields the model allows filtering on, mapped to their permitted operators.
@@ -143,36 +112,6 @@ trait HasFilterable
             ->filter($filter)
             ->pluck($keyName)
             ->all();
-    }
-
-    /**
-     * Cache the result of the current query's terminal call
-     */
-    public function scopeCached(Builder $query, ?int $ttl = null): Builder
-    {
-        $config = $this->filterableCacheConfig();
-
-        $raw = $query->getQuery();
-
-        $raw->connection = new CachingConnection($raw->getConnection(), $config['tags'] ?? [$this->getTable()], $ttl ?? $config['ttl'] ?? config('filterable.cache.ttl', 3600));
-
-        return $query;
-    }
-
-    /**
-     * Retrieve the model for a bound value, supporting EAV attributes.
-     *
-     * @param mixed $value
-     */
-    public function resolveRouteBinding($value, $field = null): ?static
-    {
-        $field ??= $this->getRouteKeyName();
-
-        if ($field !== $this->getKeyName() && method_exists($this, 'scopeWhereAttribute')) {
-            return $this->whereAttribute($field, $value)->first();
-        }
-
-        return parent::resolveRouteBinding($value, $field);
     }
 
     /** Eager-load relations scoped by included conditions. */

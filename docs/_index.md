@@ -7,7 +7,7 @@ weight: 1
 
 The package converts HTTP filter query parameters into Eloquent query constraints with minimal setup. Define the allowed fields and operators, add the `HasFilterable` trait to your model, and call `->filter()` on the query builder.
 
-The package takes care of parsing, operator resolution, relation queries, sanitization, and caching.
+The package takes care of parsing, operator resolution, relation queries, and sanitization.
 The filter format follows the JSON:API convention:
 
 ```
@@ -30,5 +30,5 @@ Filtering is strictly allow-listed: only fields defined in $filterable can be ap
 - [Pagination](pagination.md) — `page[number]` parameter and links
 - [Relations](relations.md) — dot notation, bracket format, pivot columns, tree scope, included eager loads
 - [Sanitization](sanitization.md) — clean input before it reaches the query builder
-- [Caching](caching.md) — ID-based result caching, automatic cache invalidation
-- [Advanced](advanced.md) — custom resolvers, route binding, events
+- [Advanced](advanced.md) — custom resolvers, bound models, events
+- [Upgrade guide](upgrade.md)
