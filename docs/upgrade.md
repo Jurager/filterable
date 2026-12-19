@@ -3,7 +3,7 @@ title: Upgrade guide
 weight: 95
 ---
 
-## Upgrading to 1.11
+## Upgrading to 1.9.11
 
 The package reads the `filter`, `sort` and `page` parameters and nothing else.
 
