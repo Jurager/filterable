@@ -6,7 +6,7 @@
 [![License](https://poser.pugx.org/jurager/filterable/license)](https://packagist.org/packages/jurager/filterable)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-support-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/jurager01)
 
-A Laravel package that adds JSON:API-compatible `filter` and `sort` query parameter support to Eloquent models.
+A Laravel package that adds JSON:API-compatible `filter`, `sort` and `page` query parameter support to Eloquent models.
 
 Features:
 
@@ -15,6 +15,7 @@ Features:
 - Relation filtering via `whereHas` subqueries and pivot column support
 - Filtered eager-loading with `filter[included.*]`
 - OR / AND condition groups
+- Pagination with links that keep the filter and the sort
 - Field, relation, and sort resolver interfaces for custom SQL
 - Full-result caching (Redis / Memcached) with automatic tag-based invalidation
 - Custom field, relation, and sort resolvers for extending filter behaviour

@@ -27,6 +27,7 @@ Filtering is strictly allow-listed: only fields defined in $filterable can be ap
 - [Quickstart](quickstart.md) — define a Filterable, attach the trait, call filter()
 - [Filtering](filtering.md) — operators, custom filter methods, OR / AND groups, limits
 - [Sorting](sorting.md) — sort string format, aliases, default sort, custom resolvers
+- [Pagination](pagination.md) — `page[number]` parameter and links
 - [Relations](relations.md) — dot notation, bracket format, pivot columns, tree scope, included eager loads
 - [Sanitization](sanitization.md) — clean input before it reaches the query builder
 - [Caching](caching.md) — ID-based result caching, automatic cache invalidation
