@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Jurager\Filterable\Tests;
 
+use Aimeos\Nestedset\NestedSetServiceProvider;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 use Jurager\Filterable\FilterableServiceProvider;
@@ -13,7 +14,7 @@ abstract class TestCase extends BaseTestCase
 {
     protected function getPackageProviders($app): array
     {
-        return [FilterableServiceProvider::class];
+        return [FilterableServiceProvider::class, NestedSetServiceProvider::class];
     }
 
     protected function defineEnvironment($app): void
@@ -28,7 +29,7 @@ abstract class TestCase extends BaseTestCase
 
     protected function defineDatabaseMigrations(): void
     {
-        foreach (['post_tag', 'prices', 'posts', 'tags', 'categories', 'tree_categories', 'flat_categories'] as $table) {
+        foreach (['post_tag', 'prices', 'posts', 'tags', 'categories', 'tree_categories'] as $table) {
             Schema::dropIfExists($table);
         }
 
@@ -41,11 +42,8 @@ abstract class TestCase extends BaseTestCase
         Schema::create('tree_categories', function (Blueprint $table): void {
             $table->id();
             $table->string('name');
-        });
-
-        Schema::create('flat_categories', function (Blueprint $table): void {
-            $table->id();
-            $table->string('name');
+            $table->nestedSet();
+            $table->nestedSetDepth();
         });
 
         Schema::create('tags', function (Blueprint $table): void {

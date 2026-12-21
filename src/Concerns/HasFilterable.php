@@ -5,187 +5,99 @@ declare(strict_types=1);
 namespace Jurager\Filterable\Concerns;
 
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\Relations\Relation;
-use Illuminate\Pagination\LengthAwarePaginator;
-use Illuminate\Pagination\Paginator;
+use Jurager\Filterable\Filter;
 use Jurager\Filterable\Filterable;
-use Jurager\Filterable\FilterableFactory;
-use Jurager\Filterable\Scopes\PendingFilterScope;
-use Jurager\Filterable\Scopes\PendingSortScope;
-use Jurager\Filterable\Support\ParsedFilters;
 
-/** Provide filtering and sorting capabilities to Eloquent models. */
+/** Lets requests filter and sort the queries of a model. */
 trait HasFilterable
 {
-    /** Global scope key under which the pending filter scope is registered. */
-    public const string FILTER_SCOPE = '_filterable_filter';
-
-    /** Global scope key under which the pending sort scope is registered. */
-    public const string SORT_SCOPE = '_filterable_sort';
-
-    /** Cached Filterable definition instance. */
-    private ?Filterable $filterableInstance = null;
-
-    /** @var array<string, mixed> Constraints awaiting the next sort() call on this model instance. */
-    private array $pendingSortContext = [];
-
     /**
-     * Get the fields the model allows filtering on, mapped to their permitted operators.
+     * Get the operators of every field a request may filter by, or `boolean`.
      *
-     * @return array<string, array<string>|string>
+     * @return array<string, list<string>|string>
      */
     public function filterableFields(): array
     {
-        return $this->filterablePropertyArray('filterable');
+        $fields = [];
+
+        foreach ($this->filterableProperty('filterable') as $field => $operators) {
+            is_int($field) ? $fields[$operators] = ['eq'] : $fields[$field] = $operators;
+        }
+
+        return $fields;
     }
 
     /**
-     * Get the fields the model allows sorting on.
+     * Get the columns a request may sort by, by the name it uses.
      *
-     * @return array<int, string>
+     * @return array<string, string>
      */
     public function sortableFields(): array
     {
-        return $this->filterablePropertyArray('sortable');
-    }
+        $fields = [];
 
-    /** Get the resolvers declared on the model, as class strings or instances. */
-    public function filterableResolvers(): array
-    {
-        return $this->filterablePropertyArray('resolvers');
-    }
-
-    /** Read an array property from the model if defined. */
-    private function filterablePropertyArray(string $name): array
-    {
-        return property_exists($this, $name) && is_array($this->{$name}) ? $this->{$name} : [];
-    }
-
-    /** Build or retrieve the cached Filterable definition. */
-    protected function newFilterable(): Filterable
-    {
-        return $this->filterableInstance ??= (new FilterableFactory())->make(
-            $this->filterablePropertyArray('filterable'),
-            $this->filterablePropertyArray('sortable'),
-            $this->filterablePropertyArray('sanitizers'),
-            $this->filterablePropertyArray('resolvers'),
-        );
-    }
-
-    /**
-     * Apply filter conditions to the query.
-     */
-    public function scopeFilter(Builder $query, array $filter): Builder
-    {
-        if (empty($filter)) {
-            return $query;
+        foreach ($this->filterableProperty('sortable') as $name => $column) {
+            $fields[is_int($name) ? $column : $name] = $column;
         }
 
-        $this->pendingSortContext = ParsedFilters::extractIncluded($filter);
+        return $fields;
+    }
 
-        $query->withGlobalScope(self::FILTER_SCOPE, new PendingFilterScope($this->newFilterable(), $filter));
-
-        return $query;
+    /** Constrain the query by a request filter; its `included.*` conditions scope the relations the query loads. */
+    public function scopeFilter(Builder $query, array $filter): void
+    {
+        $this->newFilterable()->filter($query, Filter::parse($filter));
     }
 
     /**
-     * Apply a sort specification to the query.
+     * Order the query by a request sort, replacing the order it has.
      *
-     * @param array<string, mixed> $context Request-scoped values forwarded to the sort resolvers, for orderings that depend on data outside the model.
+     * @param array<string, mixed> $context Passed on to the sort resolvers.
      */
-    public function scopeSort(Builder $query, ?string $sort, array $context = []): Builder
+    public function scopeSort(Builder $query, ?string $sort, array $context = []): void
     {
-        $pending = $this->pendingSortContext;
-
-        $this->pendingSortContext = [];
-
-        $query->withGlobalScope(self::SORT_SCOPE, new PendingSortScope($this->newFilterable(), $sort, [...$pending, ...$context]));
-
-        return $query;
+        if ($sort) {
+            $this->newFilterable()->sort($query, $sort, $context);
+        }
     }
 
-    /**
-     * Get the current page of the query, counting the matches only when the page does not show how many there are.
-     */
-    public function scopePage(Builder $query, int $perPage): LengthAwarePaginator
-    {
-        $page  = Paginator::resolveCurrentPage();
-        $items = $query->forPage($page, $perPage)->get();
-
-        // A page that is not full is the last one.
-        $isLast = $items->count() < $perPage && ($page === 1 || $items->isNotEmpty());
-        $total  = $isLast ? ($page - 1) * $perPage + $items->count() : $query->toBase()->getCountForPagination();
-
-        return new LengthAwarePaginator($items, $total, $perPage, $page, ['path' => Paginator::resolveCurrentPath()]);
-    }
-
-    /** Narrow a list of primary keys down to those matching filter conditions. */
-    public function narrow(array $ids, array $filter): array
-    {
-        $keyName = $this->getKeyName();
-
-        return $this->newQuery()
-            ->whereIn($this->qualifyColumn($keyName), $ids)
-            ->filter($filter)
-            ->pluck($keyName)
-            ->all();
-    }
-
-    /** Eager-load relations scoped by included conditions. */
+    /** Load the relations scoped by `included.*` conditions, leaving the loaded ones as they are. */
     public function loadIncludedRelations(array $filter): static
     {
-        $included = ParsedFilters::extractIncluded($filter);
-
-        if (empty($included)) {
-            return $this;
-        }
-
-        foreach ($this->newFilterable()->filterableRelations($included, $this) as $relation => $callback) {
-
-            if ($this->relationLoaded($relation)) {
-                continue;
+        foreach ($this->newFilterable()->included($this, Filter::parse($filter)->included) as $relation => $constrain) {
+            if (! $this->relationLoaded($relation)) {
+                // Not eager-loaded: that starts from an empty model, while a relation may be built from what this one holds.
+                $this->setRelation($relation, tap($this->{$relation}(), $constrain)->getResults());
             }
-
-            /** @var Relation $query */
-            $query = $this->{$relation}();
-
-            $callback($query);
-
-            $this->setRelation($relation, $query->getResults());
         }
 
         return $this;
     }
 
-    /** Eager-load relations scoped by included conditions, batched for a whole collection. */
+    /** Load the relations scoped by `included.*` conditions, with one query per relation for the whole collection. */
     public static function loadIncludedRelationsForMany($models, array $filter): void
     {
-        if ($models->isEmpty()) {
-            return;
-        }
+        $model = $models->first();
 
-        $included = ParsedFilters::extractIncluded($filter);
-
-        if (empty($included)) {
-            return;
-        }
-
-        $template = $models->first();
-
-        foreach ($template->newFilterable()->filterableRelations($included, $template) as $relation => $callback) {
-            if ($template->relationLoaded($relation)) {
-                continue;
-            }
-
-            $models->loadMissing([$relation => $callback]);
+        if ($model !== null) {
+            $models->loadMissing($model->newFilterable()->included($model, Filter::parse($filter)->included));
         }
     }
 
-    /**
-     * Determine whether this model instance satisfies the given filter conditions.
-     */
+    /** Determine whether this model instance satisfies the given filter conditions. */
     public function matchesFilter(array $filter): bool
     {
         return $this->newQuery()->whereKey($this->getKey())->filter($filter)->exists();
+    }
+
+    private function newFilterable(): Filterable
+    {
+        return new Filterable($this->filterableFields(), $this->sortableFields(), $this->filterableProperty('resolvers'));
+    }
+
+    /** Read an array property of the model, which may also have an attribute of that name. */
+    private function filterableProperty(string $name): array
+    {
+        return property_exists($this, $name) && is_array($this->{$name}) ? $this->{$name} : [];
     }
 }

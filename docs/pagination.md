@@ -31,13 +31,13 @@ return ProductResource::collection(
 
 ## Skip the count
 
-`paginate()` runs a second query to count the matches. `page()` returns the same paginator and runs it only when the page is full: the number of rows on the last page already gives the total.
+`paginate()` runs a second query to count the matches. `page()` returns the same paginator and runs it only when the page is full: the number of rows on the last page already gives the total. The package adds it to every Eloquent query.
 
 ```php
 Product::query()->filter($filter)->sort($sort)->page(100);
 ```
 
-Use it for lists that usually fit on one page, such as records requested by their IDs.
+It never runs more queries than `paginate()`. Keep `paginate()` for a many-to-many relation: only the relation itself loads the pivot.
 
 ## Links
 

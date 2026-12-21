@@ -62,40 +62,4 @@ WHERE sku LIKE '%shirt%'
 ORDER BY created_at DESC
 ```
 
-## Custom Filterable Class
-
-For complex cases — custom filter methods, custom resolvers, reusable filter logic across models — create a class that extends `Filterable` and override `newFilterable()` on the model:
-
-```php
-class ProductFilterable extends Filterable
-{
-    protected array $filterable = [...];
-    protected array $sortable   = [...];
-
-    public function __construct()
-    {
-        $this->addFieldResolver(new PriceRangeResolver);
-    }
-
-    protected function filterStatus(Builder $query, mixed $value): void
-    {
-        $query->where('status', $value)->whereNotNull('published_at');
-    }
-}
-```
-
-```php
-class Product extends Model
-{
-    use HasFilterable;
-
-    protected function newFilterable(): ProductFilterable
-    {
-        return new ProductFilterable;
-    }
-}
-```
-
-To replace the default operator dispatch for a field, define a `filter{Name}` method on the `Filterable` subclass, as shown above with `filterStatus`. Custom methods take priority over the operator dispatch for their field.
-
-See [Advanced](advanced.md) for details on resolvers.
+For conditions and orderings the declaration cannot express, see [Advanced](advanced.md).

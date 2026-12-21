@@ -35,16 +35,4 @@ enum FilterOperator: string
             default => self::tryFrom($alias),
         };
     }
-
-    /** Determine if a given string is a valid operator alias. */
-    public static function isAlias(string $key): bool
-    {
-        return self::fromAlias($key) !== null;
-    }
-
-    /** Get all valid operator alias strings. */
-    public static function aliases(): array
-    {
-        return [...array_column(self::cases(), 'value'), '=', '!=', '>', '>=', '<', '<='];
-    }
-}
+}

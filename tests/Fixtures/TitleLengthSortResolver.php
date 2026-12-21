@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace Jurager\Filterable\Tests\Fixtures;
 
-use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Builder;
 use Jurager\Filterable\Contracts\SortResolver;
 
 class TitleLengthSortResolver implements SortResolver
 {
-    public function resolve(object $query, string $field, string $direction, Model $model, array $context = []): bool
+    public function sort(Builder $query, string $field, string $direction, array $context): bool
     {
         if ($field !== 'title_length') {
             return false;

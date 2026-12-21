@@ -17,13 +17,14 @@
         "illuminate/support": "^11.0|^12.0|^13.0"
     },
     "require-dev": {
-        "orchestra/testbench": "^9.0|^10.0",
-        "phpunit/phpunit": "^11.0|^12.0",
-        "laravel/pint": "^1.0"
+        "orchestra/testbench": "^9.0|^10.0|^11.0",
+        "phpunit/phpunit": "^11.0|^12.0|^13.0",
+        "laravel/pint": "^1.0",
+        "aimeos/laravel-nestedset": "^7.1"
     },
     "suggest": {
         "jurager/eav": "Provides entity-attribute-value attribute filtering",
-        "aimeos/laravel-nestedset": "Required for descendants filtering"
+        "aimeos/laravel-nestedset": "Required for the `tree` operator"
     },
     "scripts": {
         "test": "phpunit",

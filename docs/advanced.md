@@ -5,7 +5,7 @@ weight: 80
 
 ## Declaring Resolvers on the Model
 
-For a resolver or two, list them in `$resolvers` alongside `$filterable` and `$sortable`. Class strings are resolved through the container, instances are used as-is, and each is wired up by type — `FieldResolver`, `RelationResolver`, or `SortResolver`. A class implementing several of them is registered for each:
+For a resolver or two, list them in `$resolvers` alongside `$filterable` and `$sortable`. Class strings are resolved through the container, instances are used as-is, and each is wired up by type — `FilterResolver`, `SortResolver`, or both:
 
 ```php
 class Product extends Model
@@ -17,52 +17,21 @@ class Product extends Model
 }
 ```
 
-This is scoped to the model. Resolvers that should apply to *every* model belong in the container instead, tagged with `FilterableServiceProvider::RESOLVER_TAG`; both sources are merged.
+This is scoped to the model. Resolvers that should apply to *every* model belong in the container instead, tagged with `FilterableServiceProvider::RESOLVER_TAG`; both sources are merged. Resolvers are built only when a request names a field the model does not declare.
 
-## Custom Filterable Class
+## Custom Filter Resolvers
 
-When a model needs reusable filter logic beyond a resolver list, create a class that extends `Filterable` and register it via `newFilterable()`:
-
-```php
-class ProductFilterable extends Filterable
-{
-    protected array $filterable = [...];
-    protected array $sortable   = [...];
-
-    public function __construct()
-    {
-        $this->addFieldResolver(new PriceRangeResolver);
-        $this->addSortResolver(new PriceWithTaxSortResolver);
-    }
-}
-```
+A filter resolver handles the fields that are **not declared in `$filterable`**. Implement `FilterResolver` — return `true` if the filter was handled, `false` to pass to the next resolver:
 
 ```php
-class Product extends Model
-{
-    use HasFilterable;
-
-    protected function newFilterable(): ProductFilterable
-    {
-        return new ProductFilterable;
-    }
-}
-```
-
-## Custom Field Resolvers
-
-A field resolver intercepts plain filter keys that are **not declared in `$filterable`**. Implement `FieldResolver` — return `true` if the filter was handled, `false` to pass to the next resolver:
-
-```php
-use Jurager\Filterable\Contracts\FieldResolver;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\Model;
+use Jurager\Filterable\Contracts\FilterResolver;
 
-class PriceRangeResolver implements FieldResolver
+class PriceRangeResolver implements FilterResolver
 {
-    public function resolve(Builder $query, string $name, mixed $value, Model $model): bool
+    public function filter(Builder $query, string $field, mixed $value): bool
     {
-        if ($name !== 'price_range') {
+        if ($field !== 'price_range') {
             return false;
         }
 
@@ -74,57 +43,41 @@ class PriceRangeResolver implements FieldResolver
 }
 ```
 
-Register via `addFieldResolver()` in the Filterable subclass constructor (see above). The field does not need to appear in `$filterable`.
-
-## Custom Relation Resolvers
-
-A relation resolver intercepts dotted filter keys (`relation.column`) that are **not declared in `$filterable`**, as long as `$filterable` declares some other field of that relation — a key naming anything else never reaches a resolver, since resolvers may call the relation by name. Implement `RelationResolver` — return `true` if handled, `false` to pass to the next resolver:
+A dotted field such as `tags.active` reaches the resolvers only when `$filterable` declares some other field of that relation, since a resolver may call the relation by name:
 
 ```php
-use Jurager\Filterable\Contracts\RelationResolver;
-use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\Model;
-
-class ActiveTagsResolver implements RelationResolver
+public function filter(Builder $query, string $field, mixed $value): bool
 {
-    public function resolveRelation(Builder $query, string $name, mixed $value, Model $model): bool
-    {
-        if ($name !== 'tags.active') {
-            return false;
-        }
-
-        $query->whereHas('tags', fn (Builder $q) => $q->where('active', (bool) $value));
-
-        return true;
+    if ($field !== 'tags.active') {
+        return false;
     }
+
+    $query->whereHas('tags', fn (Builder $tags) => $tags->where('active', (bool) $value));
+
+    return true;
 }
 ```
 
-## Custom Sort Resolvers
+Sort fields have [resolvers](sorting.md#custom-sort-resolvers) of their own.
 
-For sort fields that require custom SQL — joined columns, expressions, or relations — implement `SortResolver`. Return `true` if the sort was applied, `false` to pass to the next resolver:
+## Reading a Filter
+
+`Filter::parse()` gives the conditions the package sees in a request, for code that uses them outside of a query, such as a search engine:
 
 ```php
-use Jurager\Filterable\Contracts\SortResolver;
-use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\Model;
+use Jurager\Filterable\Filter;
 
-class PriceWithTaxSortResolver implements SortResolver
-{
-    public function resolve(Builder $query, string $field, string $direction, Model $model, array $context = []): bool
-    {
-        if ($field !== 'price_with_tax') {
-            return false;
-        }
+$filter = Filter::parse($request->query('filter', []));
 
-        $query->orderByRaw('price * 1.2 ' . $direction);
+$filter->conditions; // ['status' => 'active', 'price' => ['gte' => '100']]
+$filter->orGroups;
+$filter->andGroups;
+$filter->included;   // without the prefix
 
-        return true;
-    }
-}
+Filter::ids($filter->conditions, 'category_id'); // [1, 2] of `1,2`, a list, `in` or `eq`
 ```
 
-Do **not** add the field to `$sortable` — resolvers are only called for fields not listed there. The resolver itself is the declaration. The `$direction` argument is either `'asc'` or `'desc'`.
+`map()` returns a copy with a callback applied to the conditions and to every group.
 
 ## Models Bound to a Route
 
@@ -148,23 +101,3 @@ public function show(Request $request, Product $product): JsonResponse
 ```
 
 Relations the model has already loaded are left as they are. For a collection fetched without `filter()`, such as search engine hits, `Product::loadIncludedRelationsForMany($products, $filter)` does the same with one query per relation for the whole collection.
-
-## Events
-
-The package dispatches two events during `Filterable::apply()`:
-
-| Event | When | Payload |
-|---|---|---|
-| `FilterApplying` | Before conditions are applied | `$filterable`, `$query`, raw `$filters` array |
-| `FilterApplied` | After all conditions have been applied | `$filterable`, `$query` |
-
-```php
-use Jurager\Filterable\Events\FilterApplying;
-
-Event::listen(FilterApplying::class, function (FilterApplying $event) {
-    Log::debug('filter applied', [
-        'class'   => get_class($event->filterable),
-        'filters' => $event->filters,
-    ]);
-});
-```

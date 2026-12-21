@@ -4,15 +4,16 @@ declare(strict_types=1);
 
 namespace Jurager\Filterable\Contracts;
 
-use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Builder;
 
-/** Handle unrecognized sort fields for a model. */
+/** Handles the sort fields a model does not declare. */
 interface SortResolver
 {
     /**
-     * Attempt to resolve and apply a custom sort, returning true if handled.
+     * Order the query by the field, returning whether the field is this resolver's.
      *
-     * @param array<string, mixed> $context Request-scoped values passed to sort, for orderings that depend on data outside the model.
+     * @param 'asc'|'desc' $direction
+     * @param array<string, mixed> $context Values passed to `sort()`, for an order that depends on more than the model.
      */
-    public function resolve(object $query, string $field, string $direction, Model $model, array $context = []): bool;
+    public function sort(Builder $query, string $field, string $direction, array $context): bool;
 }

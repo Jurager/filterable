@@ -7,12 +7,6 @@ namespace Jurager\Filterable\Tests\Fixtures;
 use Illuminate\Database\Eloquent\Model;
 use Jurager\Filterable\Concerns\HasFilterable;
 
-/**
- * Maps to the same table as Post, but — unlike Post — does not override
- * newFilterable(). Exercises HasFilterable's default FilterableFactory-based
- * wiring of $filterable/$sortable/$sanitizers straight off the model,
- * exactly as documented in docs/sanitization.md.
- */
 class Article extends Model
 {
     use HasFilterable;
@@ -28,11 +22,6 @@ class Article extends Model
         'status' => ['eq'],
     ];
 
-    protected array $sanitizers = [
-        'title'  => 'trim',
-        'status' => UppercaseSanitizer::class,
-    ];
-
-    /** One class serving both FieldResolver and SortResolver. */
-    protected array $resolvers = [CheapFieldResolver::class];
+    /** One class serving both FilterResolver and SortResolver. */
+    protected array $resolvers = [CheapResolver::class];
 }

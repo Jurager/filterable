@@ -61,23 +61,26 @@ protected array $filterable = [
 
 The package detects the `pivot` segment and issues a `wherePivot` condition on the join table.
 
-The segment can be left out for a column that the relation declares with `withPivot()` and the related table does not have: `'tags.weight'` then filters the join table too.
+The segment can be left out for the keys of the join table and for the columns that the relation declares with `withPivot()`: `'tags.weight'` filters the join table too. The ID and the timestamps are always those of the related table.
 
 ## Tree Scope
 
-For hierarchical models, use the `tree` operator to include a node and all its descendants:
+For models of [aimeos/laravel-nestedset](https://github.com/aimeos/laravel-nestedset), the `tree` operator keeps the given nodes with all their descendants:
 
 ```
-GET /products?filter[category_id][tree]=5
+GET /categories?filter[id][tree]=5
+GET /products?filter[categories.id][tree]=5,8
 ```
 
-This expands to a descendant scope closure rather than a plain equality check. The `tree` operator must be explicitly listed in `$filterable`:
+List `tree` among the operators of the node's key, on the model itself or through a relation:
 
 ```php
 protected array $filterable = [
-    'category_id' => ['eq', 'tree'],
+    'categories.id' => ['eq', 'tree'],
 ];
 ```
+
+An ID with no node is answered with HTTP 404.
 
 ## Filtered Eager-Loading (`included.*`)
 
@@ -107,4 +110,4 @@ Compare with `filter[prices.price_type_id][in]=1` (no `included.` prefix), which
 - The related model returned by `prices()` must use `HasFilterable`
 - `price_type_id` must be declared in the related model's `$filterable`
 
-For simple eager-loading without a filter constraint, use [`with()`](https://laravel.com/docs/eloquent-relationships#eager-loading) directly in the controller or apply a [custom relation resolver](advanced.md#custom-relation-resolvers).
+For simple eager-loading without a filter constraint, use [`with()`](https://laravel.com/docs/eloquent-relationships#eager-loading) directly in the controller or apply a [custom filter resolver](advanced.md#custom-filter-resolvers). Put `with()` before `filter()`: loading the same relation after it drops the conditions.

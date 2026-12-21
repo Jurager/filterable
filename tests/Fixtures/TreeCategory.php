@@ -4,13 +4,14 @@ declare(strict_types=1);
 
 namespace Jurager\Filterable\Tests\Fixtures;
 
+use Aimeos\Nestedset\NodeTrait;
 use Illuminate\Database\Eloquent\Model;
 use Jurager\Filterable\Concerns\HasFilterable;
 
-/** Category whose tree support lives on a custom query builder, not on the model. */
 class TreeCategory extends Model
 {
     use HasFilterable;
+    use NodeTrait;
 
     public $timestamps = false;
 
@@ -21,9 +22,4 @@ class TreeCategory extends Model
     protected array $filterable = [
         'id' => ['in', 'tree'],
     ];
-
-    public function newEloquentBuilder($query): TreeCategoryBuilder
-    {
-        return new TreeCategoryBuilder($query);
-    }
 }

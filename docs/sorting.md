@@ -12,7 +12,11 @@ GET /products?sort=price          — ORDER BY price ASC
 GET /products?sort=-created_at    — ORDER BY created_at DESC
 ```
 
-Multiple sort fields are not supported. Use [custom sort resolvers](#custom-sort-resolvers) for compound ordering.
+Separate several fields with commas:
+
+```
+GET /products?sort=-price,id      — ORDER BY price DESC, id ASC
+```
 
 ## Declaring Allowed Sort Fields
 
@@ -32,18 +36,23 @@ A request that attempts to sort by an unlisted field is silently ignored. Only e
 Product::query()->sort($request->query('sort'))->get();
 ```
 
+A given sort replaces the order the query has, so an order set before `sort()` is the default one. An order added after it breaks ties:
+
+```php
+Product::query()->orderBy('name')->sort($sort)->orderBy('id');
+```
+
 ## Custom Sort Resolvers
 
 For sort fields that require custom SQL — joined columns, expressions, or relations — implement `SortResolver`. Return `true` if the sort was applied, `false` to pass to the next resolver:
 
 ```php
-use Jurager\Filterable\Contracts\SortResolver;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\Model;
+use Jurager\Filterable\Contracts\SortResolver;
 
 class PriceWithTaxSortResolver implements SortResolver
 {
-    public function resolve(Builder $query, string $field, string $direction, Model $model, array $context = []): bool
+    public function sort(Builder $query, string $field, string $direction, array $context): bool
     {
         if ($field !== 'price_with_tax') {
             return false;
@@ -56,23 +65,30 @@ class PriceWithTaxSortResolver implements SortResolver
 }
 ```
 
-Register it by overriding `newFilterable()` on the model — see [Advanced](advanced.md#custom-sort-resolvers).
+Register it in `$resolvers` on the model — see [Advanced](advanced.md#declaring-resolvers-on-the-model).
 
 Do **not** add the field to `$sortable` — resolvers are called only for fields that are not listed there. The resolver is the declaration. The `$direction` argument is either `'asc'` or `'desc'`.
 
 ## Sort Context
 
-An ordering that spans a relation usually has to agree with how that relation was narrowed. `included.` constraints are therefore handed to every sort resolver as `$context`, with the prefix stripped — no wiring required at the call site:
+An order may depend on more than the model. Pass such values as the second argument of `sort()`, and every sort resolver gets them as `$context`.
+
+An order that spans a relation usually has to agree with how that relation was narrowed. Hand over the `included.` conditions of the filter for that:
 
 ```php
+use Jurager\Filterable\Filter;
+
 // filter[included.stocks.warehouse_id][in]=1,2&sort=-in_stock
-Product::query()->filter($filter)->sort($sort)->paginate();
+Product::query()
+    ->filter($filter)
+    ->sort($sort, Filter::parse($filter)->included)
+    ->paginate();
 ```
 
 ```php
-public function resolve(Builder $query, string $field, string $direction, Model $model, array $context = []): bool
+public function sort(Builder $query, string $field, string $direction, array $context): bool
 {
-    $warehouseIds = ParsedFilters::ids($context, 'stocks.warehouse_id');
+    $warehouseIds = Filter::ids($context, 'stocks.warehouse_id');
 
     if ($field !== 'in_stock' || $warehouseIds === []) {
         return false;
@@ -84,10 +100,4 @@ public function resolve(Builder $query, string $field, string $direction, Model 
 }
 ```
 
-Returning `false` when the context is missing is the idiomatic guard: the field stays unresolved and is silently ignored, exactly like any other unsortable field.
-
-`sort()` picks the constraints up as it is called, so **chain `filter()` first** — the reverse order leaves the context empty and the field simply goes unresolved. To supply values that are not filters, pass them as the second argument to `->sort()`; they override anything picked up under the same key:
-
-```php
-Product::query()->sort($sort, ['stocks.warehouse_id' => ['in' => '1,2']]);
-```
+A resolver that misses a value it needs returns `false`: the field stays unresolved and is ignored, like any other unsortable field.

@@ -6,12 +6,13 @@ namespace Jurager\Filterable\Tests;
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\DB;
 use Jurager\Filterable\Exceptions\InvalidBetweenOperandException;
 use Jurager\Filterable\Exceptions\InvalidEncodingException;
 use Jurager\Filterable\Exceptions\OperatorNotAllowedException;
 use Jurager\Filterable\Exceptions\TooManyFiltersException;
 use Jurager\Filterable\Exceptions\TooManyValuesException;
-use Jurager\Filterable\Parsing\FilterParser;
+use Jurager\Filterable\Filter;
 use Jurager\Filterable\Tests\Fixtures\Category;
 use Jurager\Filterable\Tests\Fixtures\Post;
 use Jurager\Filterable\Tests\Fixtures\Tag;
@@ -168,6 +169,51 @@ class FilteringTest extends TestCase
         $this->assertSame(['Alpha Phone', 'Gamma Gadget'], $titles->all());
     }
 
+    public function test_the_schema_is_not_asked_whose_column_it_is(): void
+    {
+        DB::enableQueryLog();
+
+        Post::query()->filter(['tags.weight' => ['gte' => 5]])->paginate(1);
+
+        $this->assertCount(2, DB::getQueryLog(), 'the count and the page');
+    }
+
+    public function test_an_id_and_timestamps_belong_to_the_related_table_even_when_the_pivot_has_them(): void
+    {
+        $sale = Tag::where('name', 'sale')->firstOrFail();
+
+        $this->assertStringContainsString('"tags"."created_at"', Post::query()->filter(['labels.created_at' => ['null' => 1]])->toRawSql());
+        $this->assertSame(['Alpha Phone', 'Gamma Gadget'], Post::query()->filter(['labels.id' => $sale->id])->orderBy('title')->pluck('title')->all());
+    }
+
+    public function test_filters_applied_one_after_another_all_hold(): void
+    {
+        $titles = Post::query()->filter(['status' => 'active'])->filter(['price' => ['gte' => 100]])->pluck('title');
+
+        $this->assertSame(['Alpha Phone'], $titles->all());
+    }
+
+    public function test_an_or_condition_of_the_query_does_not_escape_the_filter(): void
+    {
+        $titles = Post::query()->where('title', 'Beta Book')->orWhere('title', 'Alpha Phone')->filter(['status' => 'active'])->pluck('title');
+
+        $this->assertSame(['Alpha Phone'], $titles->all());
+    }
+
+    public function test_like_matches_any_of_several_values(): void
+    {
+        $titles = Post::query()->filter(['title' => ['like' => ['Phone', 'Gadget']]])->pluck('title')->sort()->values();
+
+        $this->assertSame(['Alpha Phone', 'Gamma Gadget'], $titles->all());
+    }
+
+    public function test_empty_values_do_not_filter(): void
+    {
+        $filter = ['title' => '', 'status' => ['in' => ['', null]], 'tags' => ['name' => ''], 'or' => [['title' => '']], 'and' => [['title' => null]]];
+
+        $this->assertSame(3, Post::query()->filter($filter)->count());
+    }
+
     public function test_bracket_notation_reaches_any_depth(): void
     {
         $titles = Post::query()->filter(['tags' => ['pivot' => ['weight' => ['gte' => 5]]]])->pluck('title')->sort()->values();
@@ -186,12 +232,12 @@ class FilteringTest extends TestCase
 
     public function test_parser_flattens_paths_and_keeps_operator_maps_and_lists_as_values(): void
     {
-        $parsed = (new FilterParser())->parse([
+        $parsed = Filter::parse([
             'parent' => ['categories' => ['id' => ['tree' => ['in' => '1,2']]], 'is_active' => '1'],
             'prices' => [5 => ['gte' => '10']],
             'id'     => ['in' => ['1', '2']],
             'sku'    => ['a', 'b'],
-        ], []);
+        ]);
 
         $this->assertSame([
             'parent.categories.id' => ['tree' => ['in' => '1,2']],
@@ -199,7 +245,7 @@ class FilteringTest extends TestCase
             'prices.5'             => ['gte' => '10'],
             'id'                   => ['in' => ['1', '2']],
             'sku'                  => ['a', 'b'],
-        ], $parsed->filters);
+        ], $parsed->conditions);
     }
 
     public function test_or_group(): void
@@ -216,13 +262,6 @@ class FilteringTest extends TestCase
         $titles = Post::query()
             ->filter(['and' => [['status' => 'active'], ['price' => ['gte' => 100]]]])
             ->pluck('title');
-
-        $this->assertSame(['Alpha Phone'], $titles->all());
-    }
-
-    public function test_custom_filter_method_dispatch(): void
-    {
-        $titles = Post::query()->filter(['featured' => 1])->pluck('title');
 
         $this->assertSame(['Alpha Phone'], $titles->all());
     }

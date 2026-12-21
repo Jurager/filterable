@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Jurager\Filterable\Tests;
 
 use Illuminate\Support\Facades\DB;
+use Jurager\Filterable\Filter;
 use Jurager\Filterable\Filterable;
-use Jurager\Filterable\Support\ParsedFilters;
 use Jurager\Filterable\Tests\Fixtures\Post;
 use PHPUnit\Framework\Attributes\DataProvider;
 
@@ -85,7 +85,7 @@ class IncludedRelationsTest extends TestCase
 
         $posts = Post::query()->filter($filter)->get();
 
-        $this->assertSame(['prices.price_type_id' => ['eq' => 1]], ParsedFilters::extractIncluded($filter));
+        $this->assertSame(['prices.price_type_id' => ['eq' => 1]], Filter::parse($filter)->included);
         $this->assertSame([150], $this->loadedAmounts($posts->firstWhere('id', $this->alpha->id)));
     }
 
@@ -110,11 +110,9 @@ class IncludedRelationsTest extends TestCase
 
     public function test_undeclared_included_condition_is_ignored_while_the_declared_one_applies(): void
     {
-        $query = Post::query();
+        $included = (new Filterable(['prices.price_type_id' => ['in']]))->included(new Post(), Filter::parse(self::TWO_PRICE_CONDITIONS)->included);
 
-        (new Filterable(['prices.price_type_id' => ['in']]))->apply($query, self::TWO_PRICE_CONDITIONS);
-
-        $posts = $query->get();
+        $posts = Post::query()->with($included)->get();
 
         $this->assertSame([150], $this->loadedAmounts($posts->firstWhere('id', $this->alpha->id)));
         $this->assertSame([20], $this->loadedAmounts($posts->firstWhere('id', $this->beta->id)));
@@ -158,6 +156,15 @@ class IncludedRelationsTest extends TestCase
 
         $this->assertTrue($alpha->relationLoaded('prices'));
         $this->assertCount(1, $alpha->prices);
+    }
+
+    public function test_load_included_relations_takes_the_relation_from_the_model_itself(): void
+    {
+        $this->alpha->setAttribute('price', 150);
+
+        $this->alpha->loadIncludedRelations(['included.own_prices.price_type_id' => ['in' => [1]]]);
+
+        $this->assertNotEmpty($this->alpha->own_prices);
     }
 
     public function test_load_included_relations_applies_every_condition_on_one_relation(): void

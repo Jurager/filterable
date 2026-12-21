@@ -49,26 +49,6 @@ protected array $filterable = [
 
 A request may only use the operators declared for that field. Any other operator returns HTTP 400.
 
-## Custom Filter Methods
-
-Define a `filter{Name}` method on a [custom Filterable subclass](advanced.md#custom-filterable-class) to replace the default operator dispatch for unknown fields:
-
-```php
-class ProductFilterable extends Filterable
-{
-    protected function filterStatus(Builder $query, mixed $value): void
-    {
-        match ($value) {
-            'published' => $query->whereNotNull('published_at'),
-            'draft'     => $query->whereNull('published_at'),
-            default     => $query->where('status', $value),
-        };
-    }
-}
-```
-
-The method is called when `filter[status]=…` is present and `status` is not declared in `$filterable`. The field name is studly-cased and prefixed with `filter` (`status` → `filterStatus`, `published_at` → `filterPublishedAt`).
-
 ## OR Groups
 
 To apply conditions with OR logic, send filters under `filter[or]`:
@@ -119,14 +99,4 @@ Values are not checked against column types before the query runs. When PostgreS
 
 ## Limits
 
-| Property | Default | Description |
-|---|---|---|
-| `$maxFilters` | `50` | Maximum total number of conditions across filters, OR groups, and AND groups |
-| `$maxInValues` | `500` | Maximum number of values in a single `in` or `nin` filter |
-
-Exceeding either limit returns HTTP 400. Override the properties on the model to change the defaults:
-
-```php
-protected int $maxFilters  = 20;
-protected int $maxInValues = 100;
-```
+One request may send up to 50 conditions, counting those inside `or` and `and` groups, and one `in`, `nin` or `tree` filter up to 500 values. Exceeding either limit returns HTTP 400.

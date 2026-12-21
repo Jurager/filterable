@@ -4,10 +4,9 @@ declare(strict_types=1);
 
 namespace Jurager\Filterable\Tests;
 
-use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Builder;
 use Jurager\Filterable\Contracts\SortResolver;
 use Jurager\Filterable\Filterable;
-use Jurager\Filterable\FilterableFactory;
 use Jurager\Filterable\Tests\Fixtures\Article;
 use Jurager\Filterable\Tests\Fixtures\Post;
 use Jurager\Filterable\Tests\Fixtures\RecordingSortResolver;
@@ -57,7 +56,7 @@ class SortingTest extends TestCase
     public function test_custom_sort_resolver(): void
     {
         $resolver = new class () implements SortResolver {
-            public function resolve(object $query, string $field, string $direction, Model $model, array $context = []): bool
+            public function sort(Builder $query, string $field, string $direction, array $context): bool
             {
                 if ($field !== 'title_length') {
                     return false;
@@ -69,8 +68,7 @@ class SortingTest extends TestCase
             }
         };
 
-        $filterable = new Filterable();
-        $filterable->addSortResolver($resolver);
+        $filterable = new Filterable(resolvers: [$resolver]);
 
         $query = Post::query();
 
@@ -82,7 +80,7 @@ class SortingTest extends TestCase
     public function test_sort_resolver_receives_context(): void
     {
         $resolver = new class () implements SortResolver {
-            public function resolve(object $query, string $field, string $direction, Model $model, array $context = []): bool
+            public function sort(Builder $query, string $field, string $direction, array $context): bool
             {
                 if ($field !== 'above_threshold' || ! isset($context['threshold'])) {
                     return false;
@@ -94,8 +92,7 @@ class SortingTest extends TestCase
             }
         };
 
-        $filterable = new Filterable();
-        $filterable->addSortResolver($resolver);
+        $filterable = new Filterable(resolvers: [$resolver]);
 
         $query = Post::query();
 
@@ -107,7 +104,7 @@ class SortingTest extends TestCase
     public function test_sort_resolver_without_context_is_silently_ignored(): void
     {
         $resolver = new class () implements SortResolver {
-            public function resolve(object $query, string $field, string $direction, Model $model, array $context = []): bool
+            public function sort(Builder $query, string $field, string $direction, array $context): bool
             {
                 if ($field !== 'above_threshold' || ! isset($context['threshold'])) {
                     return false;
@@ -119,8 +116,7 @@ class SortingTest extends TestCase
             }
         };
 
-        $filterable = new Filterable();
-        $filterable->addSortResolver($resolver);
+        $filterable = new Filterable(resolvers: [$resolver]);
 
         $query = Post::query();
 
@@ -131,68 +127,28 @@ class SortingTest extends TestCase
 
     public function test_context_reaches_resolver_through_the_scope(): void
     {
-        $count = Post::query()->sort('-above_threshold', ['threshold' => 100.00])->count();
-
-        $this->assertSame(3, $count);
-    }
-
-    public function test_included_filters_reach_sort_resolvers_as_context(): void
-    {
-        Post::query()
-            ->filter(['included.prices.currency' => ['in' => 'USD']])
-            ->sort('-recording_field')
-            ->get();
+        Post::query()->sort('-recording_field', ['prices.currency' => ['in' => 'USD']])->get();
 
         $this->assertSame(['prices.currency' => ['in' => 'USD']], RecordingSortResolver::$seen);
     }
 
-    public function test_context_requires_filter_to_be_chained_before_sort(): void
+    public function test_sort_replaces_the_order_before_it_and_keeps_the_one_after_it(): void
     {
-        Post::query()
-            ->sort('-recording_field')
-            ->filter(['included.prices.currency' => ['in' => 'USD']])
-            ->get();
+        Post::create(['title' => 'Delta Desk', 'price' => 20.00]);
 
-        $this->assertSame([], RecordingSortResolver::$seen, 'sort() picks up context at call time, so filter() has to come first');
+        $titles = Post::query()->orderBy('title')->sort('price')->orderByDesc('id')->pluck('title');
+
+        $this->assertSame(['Delta Desk', 'Beta Book', 'Gamma Gadget', 'Alpha Phone'], $titles->all());
     }
 
-    public function test_context_is_not_reused_by_a_later_sort_without_filter(): void
+    public function test_no_sort_keeps_the_order_of_the_query(): void
     {
-        $model = new Post();
-
-        $model->newQuery()->filter(['included.prices.currency' => ['in' => 'USD']])->sort('-recording_field')->get();
-        $model->newQuery()->sort('-recording_field')->get();
-
-        $this->assertSame([], RecordingSortResolver::$seen);
-    }
-
-    public function test_context_is_not_shared_between_queries_of_one_model_instance(): void
-    {
-        $model = new Post();
-
-        $first  = $model->newQuery()->filter(['included.prices.currency' => ['in' => 'USD']])->sort('-recording_field');
-        $second = $model->newQuery()->filter(['included.prices.currency' => ['in' => 'EUR']])->sort('-recording_field');
-
-        $second->get();
-        $this->assertSame(['prices.currency' => ['in' => 'EUR']], RecordingSortResolver::$seen);
-
-        $first->get();
-        $this->assertSame(['prices.currency' => ['in' => 'USD']], RecordingSortResolver::$seen);
-    }
-
-    public function test_explicit_context_wins_over_recorded_one(): void
-    {
-        Post::query()
-            ->filter(['included.prices.currency' => ['in' => 'USD']])
-            ->sort('-recording_field', ['prices.currency' => ['in' => 'EUR']])
-            ->get();
-
-        $this->assertSame(['prices.currency' => ['in' => 'EUR']], RecordingSortResolver::$seen);
+        $this->assertSame('Alpha Phone', Post::query()->orderBy('title')->sort(null)->value('title'));
     }
 
     public function test_declared_resolver_is_resolved_from_the_container(): void
     {
-        $filterable = (new FilterableFactory())->make([], [], [], [TitleLengthSortResolver::class]);
+        $filterable = new Filterable(resolvers: [TitleLengthSortResolver::class]);
 
         $query = Post::query();
 
@@ -203,7 +159,7 @@ class SortingTest extends TestCase
 
     public function test_declared_resolver_accepts_an_instance(): void
     {
-        $filterable = (new FilterableFactory())->make([], [], [], [new TitleLengthSortResolver()]);
+        $filterable = new Filterable(resolvers: [new TitleLengthSortResolver()]);
 
         $query = Post::query();
 
@@ -216,7 +172,7 @@ class SortingTest extends TestCase
     {
         $count = Article::query()->filter(['cheap' => 100])->count();
 
-        $this->assertSame(2, $count, 'FieldResolver declared in $resolvers should handle the virtual key');
+        $this->assertSame(2, $count, 'a resolver declared in $resolvers should handle the virtual key');
     }
 
     public function test_one_declared_resolver_can_serve_both_contracts(): void

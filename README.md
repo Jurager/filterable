@@ -16,13 +16,12 @@ Features:
 - Filtered eager-loading with `filter[included.*]`
 - OR / AND condition groups
 - Pagination with links that keep the filter and the sort
-- Field, relation, and sort resolver interfaces for custom SQL
-- Custom field, relation, and sort resolvers for extending filter behaviour
+- Custom filter and sort resolvers for extending filter behaviour
 - Tree descendant expansion via the `tree` operator
 
 ## Requirements
 
-- PHP 8.2+
+- PHP 8.4+
 - Laravel 11+
 
 ## Installation

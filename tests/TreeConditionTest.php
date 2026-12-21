@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace Jurager\Filterable\Tests;
 
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
-use Jurager\Filterable\Tests\Fixtures\FlatCategory;
+use Jurager\Filterable\Exceptions\TooManyValuesException;
 use Jurager\Filterable\Tests\Fixtures\TreeCategory;
-use Jurager\Filterable\Tests\Fixtures\TreeCategoryBuilder;
 use Jurager\Filterable\Tests\Fixtures\Variant;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 class TreeConditionTest extends TestCase
 {
@@ -17,13 +19,12 @@ class TreeConditionTest extends TestCase
     {
         parent::setUp();
 
-        TreeCategory::create(['id' => 1, 'name' => 'One']);
-        TreeCategory::create(['id' => 2, 'name' => 'Two']);
-        TreeCategory::create(['id' => 3, 'name' => 'Three']);
-
-        FlatCategory::create(['id' => 1, 'name' => 'One']);
-        FlatCategory::create(['id' => 2, 'name' => 'Two']);
-        FlatCategory::create(['id' => 3, 'name' => 'Three']);
+        // 1 ─ 2 ─ 3, 4 ─ 5, 6
+        TreeCategory::create(['id' => 1, 'name' => 'Phones', 'children' => [
+            ['id' => 2, 'name' => 'Smartphones', 'children' => [['id' => 3, 'name' => 'Foldable']]],
+        ]]);
+        TreeCategory::create(['id' => 4, 'name' => 'Books', 'children' => [['id' => 5, 'name' => 'Novels']]]);
+        TreeCategory::create(['id' => 6, 'name' => 'Toys']);
 
         Schema::create('variants', function (Blueprint $table): void {
             $table->id();
@@ -45,50 +46,64 @@ class TreeConditionTest extends TestCase
         parent::tearDown();
     }
 
-    /** Tree support detected via the query builder (aimeos/laravel-nestedset style). */
-    public function test_tree_operator_applies_when_query_builder_supports_it(): void
+    public static function trees(): array
     {
-        $results = TreeCategory::query()->filter(['id' => ['tree' => '1,3']])->get();
-
-        $this->assertSame([1, 3], $results->pluck('id')->sort()->values()->all());
+        return [
+            'one node'                  => ['1', [1, 2, 3]],
+            'a leaf'                    => ['3', [3]],
+            'several nodes'             => ['2,4', [2, 3, 4, 5]],
+            'a node inside another'     => ['1,2', [1, 2, 3]],
+            'the same node twice'       => ['6,6', [6]],
+            'a list'                    => [['2', '6'], [2, 3, 6]],
+            'a nested in'               => [['in' => '2,6'], [2, 3, 6]],
+            'nothing that reads as IDs' => ['all', [1, 2, 3, 4, 5, 6]],
+        ];
     }
 
-    /** The count and the page of a list apply the same filter, and share the nodes it looks up. */
-    public function test_tree_nodes_are_looked_up_once_for_the_count_and_the_page(): void
+    #[DataProvider('trees')]
+    public function test_nodes_come_with_their_descendants(string|array $nodes, array $expected): void
     {
-        TreeCategoryBuilder::$lookups = 0;
+        $ids = TreeCategory::query()->filter(['id' => ['tree' => $nodes]])->orderBy('id')->pluck('id');
 
-        $page = TreeCategory::query()->filter(['id' => ['tree' => '1,3']])->paginate(1);
-
-        $this->assertSame([1], $page->modelKeys());
-        $this->assertSame(2, $page->total());
-        $this->assertSame(2, TreeCategoryBuilder::$lookups);
+        $this->assertSame($expected, $ids->all());
     }
 
-    /** A single tree root still applies the constraint (not just the multi-id OR branch). */
-    public function test_tree_operator_applies_with_a_single_root(): void
+    public function test_the_nodes_take_one_query_for_the_count_and_the_page_together(): void
     {
-        $results = TreeCategory::query()->filter(['id' => ['tree' => '2']])->get();
+        DB::enableQueryLog();
 
-        $this->assertSame([2], $results->pluck('id')->all());
+        $page = TreeCategory::query()->filter(['id' => ['tree' => '1,4,6']])->paginate(2);
+
+        $this->assertSame(6, $page->total());
+        $this->assertCount(3, DB::getQueryLog(), 'the nodes, the count and the page');
     }
 
-    /** No model/query builder support anywhere: the tree filter is a silent no-op. */
-    public function test_tree_operator_is_noop_without_any_support(): void
+    public function test_a_missing_node_is_not_found(): void
     {
-        $results = FlatCategory::query()->filter(['id' => ['tree' => '1,3']])->get();
+        $this->expectException(ModelNotFoundException::class);
 
-        $this->assertSame([1, 2, 3], $results->pluck('id')->sort()->values()->all());
+        TreeCategory::query()->filter(['id' => ['tree' => '1,99']])->get();
+    }
+
+    public function test_too_many_nodes_are_rejected(): void
+    {
+        $this->expectException(TooManyValuesException::class);
+
+        TreeCategory::query()->filter(['id' => ['tree' => implode(',', range(1, 501))]])->get();
+    }
+
+    public function test_the_tree_narrows_the_other_conditions(): void
+    {
+        $ids = TreeCategory::query()->filter(['id' => ['tree' => '1,4']])->whereIn('id', [3, 5, 6])->orderBy('id')->pluck('id');
+
+        $this->assertSame([3, 5], $ids->all());
     }
 
     /** matchesFilter() lets an already-resolved model (e.g. from route binding) be checked against a scope. */
     public function test_matches_filter_checks_a_resolved_model_against_a_tree_scope(): void
     {
-        $inTree = TreeCategory::find(1);
-        $outsideTree = TreeCategory::find(2);
-
-        $this->assertTrue($inTree->matchesFilter(['id' => ['tree' => '1,3']]));
-        $this->assertFalse($outsideTree->matchesFilter(['id' => ['tree' => '1,3']]));
+        $this->assertTrue(TreeCategory::find(3)->matchesFilter(['id' => ['tree' => '1,6']]));
+        $this->assertFalse(TreeCategory::find(5)->matchesFilter(['id' => ['tree' => '1,6']]));
     }
 
     /**
@@ -99,10 +114,10 @@ class TreeConditionTest extends TestCase
     public function test_tree_operator_applies_through_a_multi_hop_relation_path(): void
     {
         $parentInTree = Variant::create(['name' => 'Parent in tree']);
-        $parentInTree->categories()->attach(1);
+        $parentInTree->categories()->attach(3);
 
         $parentOutsideTree = Variant::create(['name' => 'Parent outside tree']);
-        $parentOutsideTree->categories()->attach(2);
+        $parentOutsideTree->categories()->attach(5);
 
         $variantInTree = Variant::create(['name' => 'Variant', 'parent_id' => $parentInTree->id]);
         Variant::create(['name' => 'Variant', 'parent_id' => $parentOutsideTree->id]);

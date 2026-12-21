@@ -6,209 +6,186 @@ namespace Jurager\Filterable;
 
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Str;
-use Jurager\Filterable\Applying\ConditionApplier;
-use Jurager\Filterable\Concerns\HasFilterable;
-use Jurager\Filterable\Contracts\FieldResolver;
-use Jurager\Filterable\Contracts\RelationResolver;
+use Jurager\Filterable\Conditions\ColumnCondition;
+use Jurager\Filterable\Conditions\RelationCondition;
+use Jurager\Filterable\Conditions\TreeCondition;
+use Jurager\Filterable\Contracts\FilterResolver;
 use Jurager\Filterable\Contracts\SortResolver;
-use Jurager\Filterable\Events\FilterApplied;
-use Jurager\Filterable\Events\FilterApplying;
 use Jurager\Filterable\Exceptions\TooManyFiltersException;
-use Jurager\Filterable\Parsing\FilterParser;
-use Jurager\Filterable\Resolving\MethodResolver;
-use Jurager\Filterable\Sanitizing\Sanitizer;
-use Jurager\Filterable\Sorting\SortApplier;
-use Jurager\Filterable\Support\ParsedFilters;
 
-/** Base class for model-scoped filter definitions. */
-class Filterable
+/** What a model lets a request filter and sort by, and the query conditions made of it. */
+final class Filterable
 {
-    /** Allowed filter fields and their permitted operators. */
-    protected array $filterable = [];
+    /** The most conditions one request may send. */
+    private const int MAX_FILTERS = 50;
 
-    /** Allowed sort fields. */
-    protected array $sortable = [];
-
-    /** Maximum total number of filter conditions per request. */
-    protected int $maxFilters = 50;
-
-    /** Maximum number of values in a single `in`/`nin` filter. */
-    protected int $maxInValues = 500;
-
-    /** Field-level sanitizers applied before query building. */
-    protected array $sanitizers = [];
-
-    /** @var array<class-string, array<string, string>> Cache of traits used by related models. */
-    private static array $traitCache = [];
-
-    /** @var array<int, FieldResolver> */
-    private array $fieldResolvers = [];
-
-    /** @var array<int, RelationResolver> */
-    private array $relationResolvers = [];
-
-    /** @var array<int, SortResolver> */
-    private array $sortResolvers = [];
-
-    /** Lazily built sanitizer instance. */
-    private ?Sanitizer $sanitizer = null;
-
-    /** Kept between the count and the page of one list, which apply the same filters. */
-    private ?ConditionApplier $conditionApplier = null;
-
-    public function __construct(array $filterable = [], array $sortable = [], array $sanitizers = [])
-    {
-        $this->filterable = $filterable ?: $this->filterable;
-        $this->sortable   = $sortable ?: $this->sortable;
-        $this->sanitizers = $sanitizers ?: $this->sanitizers;
-    }
-
-    /** Register a field resolver. */
-    public function addFieldResolver(FieldResolver $resolver): static
-    {
-        $this->fieldResolvers[] = $resolver;
-
-        return $this;
-    }
-
-    /** Register a relation resolver. */
-    public function addRelationResolver(RelationResolver $resolver): static
-    {
-        $this->relationResolvers[] = $resolver;
-
-        return $this;
-    }
-
-    /** Register a sort resolver. */
-    public function addSortResolver(SortResolver $resolver): static
-    {
-        $this->sortResolvers[] = $resolver;
-
-        return $this;
-    }
-
-    /** Build the condition applier used to apply parsed filters to the query. */
-    protected function newConditionApplier(): ConditionApplier
-    {
-        return new ConditionApplier(
-            maxInValues:       $this->maxInValues,
-            fieldResolvers:    [new MethodResolver($this->resolveSubclassMethod(...)), ...$this->fieldResolvers],
-            relationResolvers: $this->relationResolvers,
-        );
-    }
-
-    /** Build the sort applier used to apply the sort string to the query. */
-    protected function newSortApplier(): SortApplier
-    {
-        return new SortApplier($this->sortResolvers);
-    }
-
-    /** Apply filters to the query builder. */
-    public function apply(Builder $query, array $filters): Builder
-    {
-        $model  = $query->getModel();
-        $parsed = (new FilterParser())->parse($filters, $this->filterable);
-
-        if (! empty($this->sanitizers)) {
-            $sanitizer = $this->sanitizer ??= new Sanitizer($this->sanitizers);
-            $parsed    = $parsed->withSanitized(
-                filters:   $sanitizer->apply($parsed->filters),
-                orGroups:  $sanitizer->applyToGroups($parsed->orGroups),
-                andGroups: $sanitizer->applyToGroups($parsed->andGroups),
-            );
-        }
-
-        $total = $this->countConditions($parsed);
-
-        if ($total > $this->maxFilters) {
-            throw new TooManyFiltersException($total, $this->maxFilters);
-        }
-
-        event(new FilterApplying($this, $query, $filters));
-
-        $this->conditionApplier ??= $this->newConditionApplier();
-        $this->conditionApplier->apply($query, $parsed, $model);
-
-        foreach ($this->filterableRelations($parsed->included, $model) as $relation => $callback) {
-            $query->with([$relation => $callback]);
-        }
-
-        event(new FilterApplied($this, $query));
-
-        return $query;
-    }
+    private readonly TreeCondition $tree;
 
     /**
-     * Apply sorting to the query builder.
-     *
-     * @param array<string, mixed> $context Request-scoped values forwarded to the sort resolvers.
+     * @param array<string, list<string>|string> $fields Operators by field, or `boolean`.
+     * @param array<string, string> $sorts Columns by the name a request sorts by.
+     * @param array<object|class-string> $resolvers Resolvers of the model, asked after those tagged in the container.
      */
-    public function sort(Builder $query, ?string $sort, array $context = []): Builder
+    public function __construct(
+        private readonly array $fields = [],
+        private readonly array $sorts = [],
+        private readonly array $resolvers = [],
+    ) {
+        $this->tree = new TreeCondition();
+    }
+
+    /** Constrain the query and the relations it loads by the conditions of a filter. */
+    public function filter(Builder $query, Filter $filter): void
     {
-        if (! $sort) {
-            return $query;
+        $total = count($filter->conditions) + array_sum(array_map(count(...), [...$filter->orGroups, ...$filter->andGroups]));
+
+        if ($total > self::MAX_FILTERS) {
+            throw new TooManyFiltersException($total, self::MAX_FILTERS);
         }
 
-        return $this->newSortApplier()->apply($query, $sort, $this->sortable, $query->getModel(), $context);
+        $this->applyAll($query, $filter->conditions);
+
+        if ($filter->orGroups !== []) {
+            $query->where(function (Builder $any) use ($filter): void {
+                foreach ($filter->orGroups as $group) {
+                    $any->orWhere(fn (Builder $all) => $this->applyAll($all, $group));
+                }
+            });
+        }
+
+        foreach ($filter->andGroups as $group) {
+            $query->where(function (Builder $any) use ($group): void {
+                foreach ($group as $field => $value) {
+                    $any->orWhere(fn (Builder $one) => $this->apply($one, (string) $field, $value));
+                }
+            });
+        }
+
+        $query->with($this->included($query->getModel(), $filter->included));
     }
 
     /**
-     * Resolve eager-loadable relations from included filter params.
+     * Order the query by a JSON:API sort string, replacing any order it has.
      *
+     * @param array<string, mixed> $context Passed on to the sort resolvers.
+     */
+    public function sort(Builder $query, string $sort, array $context = []): void
+    {
+        $query->reorder();
+
+        foreach (explode(',', $sort) as $segment) {
+            $segment   = trim($segment);
+            $field     = str_starts_with($segment, '-') ? substr($segment, 1) : $segment;
+            $direction = $field === $segment ? 'asc' : 'desc';
+
+            if (isset($this->sorts[$field])) {
+                $query->orderBy($this->sorts[$field], $direction);
+            } elseif (preg_match('/^\w+(\.\w+)*$/', $field)) {
+                foreach ($this->resolvers(SortResolver::class) as $resolver) {
+                    if ($resolver->sort($query, $field, $direction, $context)) {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Get the constraints of the declared relations that `included.*` conditions scope.
+     *
+     * @param array<string, mixed> $included
      * @return array<string, callable>
      */
-    public function filterableRelations(array $included, Model $model): array
+    public function included(Model $model, array $included): array
     {
-        $conditions = [];
+        $filters = [];
 
-        foreach ($included as $key => $value) {
+        foreach (array_intersect_key($included, $this->fields) as $path => $value) {
+            if (str_contains($path, '.')) {
+                [$relation, $field] = explode('.', $path, 2);
 
-            if (! is_string($key) || ! str_contains($key, '.') || ! array_key_exists($key, $this->filterable)) {
-                continue;
-            }
-
-            [$relation, $column] = explode('.', $key, 2);
-
-            $conditions[$relation][$column] = $value;
-        }
-
-        $result = [];
-
-        foreach ($conditions as $relation => $filter) {
-
-            if (! $model->isRelation($relation)) {
-                continue;
-            }
-
-            $related = $model->{$relation}()->getRelated();
-            $uses    = self::$traitCache[$related::class] ??= class_uses_recursive($related);
-
-            if (in_array(HasFilterable::class, $uses, true)) {
-                $result[$relation] = static fn ($q) => $q->filter($filter);
+                $filters[$relation][$field] = $value;
             }
         }
 
-        return $result;
+        $constraints = [];
+
+        foreach ($filters as $relation => $filter) {
+            if ($model->isRelation($relation) && method_exists($model->{$relation}()->getRelated(), 'scopeFilter')) {
+                $constraints[$relation] = static fn ($query) => $query->filter($filter);
+            }
+        }
+
+        return $constraints;
     }
 
-    /** Count the total number of parsed conditions across all groups. */
-    private function countConditions(ParsedFilters $parsed): int
+    /** @param array<array-key, mixed> $conditions */
+    private function applyAll(Builder $query, array $conditions): void
     {
-        return count($parsed->filters) + array_sum(array_map('count', [...$parsed->orGroups, ...$parsed->andGroups]));
+        foreach ($conditions as $field => $value) {
+            $this->apply($query, (string) $field, $value);
+        }
     }
 
-    /** Dispatch a filter to a method on the subclass, if one exists. */
-    protected function resolveSubclassMethod(Builder $query, string $name, mixed $value): bool
+    private function apply(Builder $query, string $field, mixed $value): void
     {
-        $method = "filter" . Str::studly($name);
+        $config = $this->fields[$field] ?? null;
 
-        if (method_exists($this, $method)) {
-            $this->{$method}($query, $value);
+        if ($config === null) {
+            $this->delegate($query, $field, $value);
 
-            return true;
+            return;
         }
 
-        return false;
+        $operators = is_array($config) ? $config : ['eq'];
+        $isTree    = is_array($value) && isset($value['tree']) && in_array('tree', $operators, true);
+
+        if (str_contains($field, '.')) {
+            $path   = explode('.', $field);
+            $column = array_pop($path);
+
+            $isTree
+                ? $this->tree->applyThrough($query, implode('.', $path), $value['tree'])
+                : RelationCondition::apply($query, $path, $column, $operators, $value);
+        } elseif ($config === 'boolean' || $query->getModel()->hasCast($field, ['bool', 'boolean'])) {
+            ColumnCondition::boolean($query->getQuery(), $field, $value);
+        } elseif ($isTree) {
+            $this->tree->apply($query, $value['tree']);
+        } else {
+            ColumnCondition::apply($query->getQuery(), $field, $operators, $value);
+        }
+    }
+
+    /** Offer an undeclared field to the resolvers until one takes it. */
+    private function delegate(Builder $query, string $field, mixed $value): void
+    {
+        $relation = strstr($field, '.', true);
+
+        // Resolvers call the relation by this name, so only a relation with a declared field may reach them.
+        if ($relation !== false && ! array_any($this->fields, static fn (mixed $_, string $declared): bool => str_starts_with($declared, "{$relation}."))) {
+            return;
+        }
+
+        foreach ($this->resolvers(FilterResolver::class) as $resolver) {
+            if ($resolver->filter($query, $field, $value)) {
+                return;
+            }
+        }
+    }
+
+    /**
+     * Get the resolvers of one kind, each built only when its turn comes.
+     *
+     * @template T of object
+     * @param class-string<T> $contract
+     * @return iterable<T>
+     */
+    private function resolvers(string $contract): iterable
+    {
+        foreach ([...app()->tagged(FilterableServiceProvider::RESOLVER_TAG), ...$this->resolvers] as $resolver) {
+            if (is_a($resolver, $contract, true)) {
+                yield is_string($resolver) ? app($resolver) : $resolver;
+            }
+        }
     }
 }
