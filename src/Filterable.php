@@ -54,6 +54,9 @@ class Filterable
     /** Lazily built sanitizer instance. */
     private ?Sanitizer $sanitizer = null;
 
+    /** Kept between the count and the page of one list, which apply the same filters. */
+    private ?ConditionApplier $conditionApplier = null;
+
     public function __construct(array $filterable = [], array $sortable = [], array $sanitizers = [])
     {
         $this->filterable = $filterable ?: $this->filterable;
@@ -124,7 +127,8 @@ class Filterable
 
         event(new FilterApplying($this, $query, $filters));
 
-        $this->newConditionApplier()->apply($query, $parsed, $model);
+        $this->conditionApplier ??= $this->newConditionApplier();
+        $this->conditionApplier->apply($query, $parsed, $model);
 
         foreach ($this->filterableRelations($parsed->included, $model) as $relation => $callback) {
             $query->with([$relation => $callback]);

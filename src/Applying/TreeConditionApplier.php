@@ -6,10 +6,14 @@ namespace Jurager\Filterable\Applying;
 
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 
 /** Apply the `tree` operator to expand a filter into a nested-set descendant scope. */
 class TreeConditionApplier
 {
+    /** @var array<string, QueryBuilder> Descendant conditions by table and node IDs: each looks its nodes up when built. */
+    private array $descendants = [];
+
     /** Determine whether the value is a tree request and the field permits it. */
     public function isTreeRequest(array $operators, mixed $value): bool
     {
@@ -53,14 +57,22 @@ class TreeConditionApplier
     /** Constrain a query to descendants of the given node IDs. */
     private function constrainToDescendants(Builder $query, array $ids): void
     {
-        $query->where(function (Builder $q) use ($ids): void {
-            $first = true;
+        $model = $query->getModel();
+        $key   = $model->getTable() . ':' . implode(',', $ids);
 
-            foreach ($ids as $id) {
-                $q->whereDescendantOrSelf($id, $first ? 'and' : 'or');
-                $first = false;
-            }
-        });
+        $query->getQuery()->addNestedWhereQuery($this->descendants[$key] ??= $this->descendantsOf($model, $ids));
+    }
+
+    /** Build the condition matching descendants of any of the given nodes. */
+    private function descendantsOf(Model $model, array $ids): QueryBuilder
+    {
+        $query = $model->newQueryWithoutScopes();
+
+        foreach ($ids as $id) {
+            $query->whereDescendantOrSelf($id, 'or');
+        }
+
+        return $query->getQuery();
     }
 
     /** Parse a value into a list of positive integer IDs. */

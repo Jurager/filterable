@@ -8,6 +8,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 use Jurager\Filterable\Tests\Fixtures\FlatCategory;
 use Jurager\Filterable\Tests\Fixtures\TreeCategory;
+use Jurager\Filterable\Tests\Fixtures\TreeCategoryBuilder;
 use Jurager\Filterable\Tests\Fixtures\Variant;
 
 class TreeConditionTest extends TestCase
@@ -50,6 +51,18 @@ class TreeConditionTest extends TestCase
         $results = TreeCategory::query()->filter(['id' => ['tree' => '1,3']])->get();
 
         $this->assertSame([1, 3], $results->pluck('id')->sort()->values()->all());
+    }
+
+    /** The count and the page of a list apply the same filter, and share the nodes it looks up. */
+    public function test_tree_nodes_are_looked_up_once_for_the_count_and_the_page(): void
+    {
+        TreeCategoryBuilder::$lookups = 0;
+
+        $page = TreeCategory::query()->filter(['id' => ['tree' => '1,3']])->paginate(1);
+
+        $this->assertSame([1], $page->modelKeys());
+        $this->assertSame(2, $page->total());
+        $this->assertSame(2, TreeCategoryBuilder::$lookups);
     }
 
     /** A single tree root still applies the constraint (not just the multi-id OR branch). */

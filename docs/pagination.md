@@ -29,6 +29,16 @@ return ProductResource::collection(
 );
 ```
 
+## Skip the count
+
+`paginate()` runs a second query to count the matches. `page()` returns the same paginator and runs it only when the page is full: the number of rows on the last page already gives the total.
+
+```php
+Product::query()->filter($filter)->sort($sort)->page(100);
+```
+
+Use it for lists that usually fit on one page, such as records requested by their IDs.
+
 ## Links
 
 The links of a resource collection carry `page[number]` and keep the rest of the request query, so every page continues the same result. `meta` has the total only:

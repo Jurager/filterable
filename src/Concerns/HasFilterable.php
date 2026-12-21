@@ -6,6 +6,8 @@ namespace Jurager\Filterable\Concerns;
 
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\Relation;
+use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Pagination\Paginator;
 use Jurager\Filterable\Filterable;
 use Jurager\Filterable\FilterableFactory;
 use Jurager\Filterable\Scopes\PendingFilterScope;
@@ -100,6 +102,21 @@ trait HasFilterable
         $query->withGlobalScope(self::SORT_SCOPE, new PendingSortScope($this->newFilterable(), $sort, [...$pending, ...$context]));
 
         return $query;
+    }
+
+    /**
+     * Get the current page of the query, counting the matches only when the page does not show how many there are.
+     */
+    public function scopePage(Builder $query, int $perPage): LengthAwarePaginator
+    {
+        $page  = Paginator::resolveCurrentPage();
+        $items = $query->forPage($page, $perPage)->get();
+
+        // A page that is not full is the last one.
+        $isLast = $items->count() < $perPage && ($page === 1 || $items->isNotEmpty());
+        $total  = $isLast ? ($page - 1) * $perPage + $items->count() : $query->toBase()->getCountForPagination();
+
+        return new LengthAwarePaginator($items, $total, $perPage, $page, ['path' => Paginator::resolveCurrentPath()]);
     }
 
     /** Narrow a list of primary keys down to those matching filter conditions. */

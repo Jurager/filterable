@@ -14,8 +14,13 @@ use Illuminate\Database\Eloquent\Builder;
  */
 class TreeCategoryBuilder extends Builder
 {
+    /** Nodes asked for: a real nested-set builder reads each of them from the database. */
+    public static int $lookups = 0;
+
     public function whereDescendantOrSelf(int|string $id, string $boolean = 'and'): static
     {
+        self::$lookups++;
+
         return $this->where('id', '=', $id, $boolean);
     }
 }
