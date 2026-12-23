@@ -31,7 +31,7 @@ final class RelationCondition
         }
 
         $query->whereHas($relation, static function (Builder $related) use ($column, $operators, $value): void {
-            ColumnCondition::apply($related->getQuery(), $related->qualifyColumn($column), $operators, $value);
+            ColumnCondition::apply($related->getQuery(), $related->getModel(), $related->qualifyColumn($column), $operators, $value);
         });
     }
 
@@ -47,7 +47,7 @@ final class RelationCondition
                 $pivot->where($relation->qualifyPivotColumn($relation->getMorphType()), $relation->getMorphClass());
             }
 
-            ColumnCondition::apply($pivot, $relation->qualifyPivotColumn($column), $operators, $value);
+            ColumnCondition::apply($pivot, $relation->newPivot(), $relation->qualifyPivotColumn($column), $operators, $value);
         });
     }
 

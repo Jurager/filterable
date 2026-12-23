@@ -152,7 +152,7 @@ final class Filterable
         } elseif ($isTree) {
             $this->tree->apply($query, $value['tree']);
         } else {
-            ColumnCondition::apply($query->getQuery(), $field, $operators, $value);
+            ColumnCondition::apply($query->getQuery(), $query->getModel(), $field, $operators, $value);
         }
     }
 

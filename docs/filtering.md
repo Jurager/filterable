@@ -93,6 +93,17 @@ This also applies inside operator arrays and list values (`in`, `nin`).
 
 Filter keys and string values must be valid UTF-8, including inside operator arrays, lists, and groups. Malformed input returns HTTP 400 before any query is built.
 
+## Time Zones
+
+A date with a time may name its time zone. It is converted to the one of the application, `app.timezone`, before the comparison, so in an application on UTC these requests are the same:
+
+```
+filter[created_at][gte]=2026-12-23T17:38:35%2B05:00
+filter[created_at][gte]=2026-12-23T12:38:35Z
+```
+
+This applies to `created_at`, `updated_at` and the fields with a date cast. A date without a time zone is compared as sent. Write `+` as `%2B`: a plain one in a URL means a space.
+
 ## Value Types
 
 Values are not checked against column types before the query runs. When PostgreSQL rejects a value sent in `filter` — a word for a number, an unreadable date, a number out of range — the response is HTTP 400 instead of 500. Database errors not caused by a filter value are left as they are. Other databases coerce such values silently.

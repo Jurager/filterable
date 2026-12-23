@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace Jurager\Filterable\Conditions;
 
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
 use Jurager\Filterable\Exceptions\InvalidBetweenOperandException;
 use Jurager\Filterable\Exceptions\OperatorNotAllowedException;
 use Jurager\Filterable\Exceptions\TooManyValuesException;
@@ -16,13 +19,30 @@ final class ColumnCondition
     /** The most values one list may hold. */
     public const int MAX_VALUES = 500;
 
+    /** The casts of a column that holds dates. */
+    private const array DATE_CASTS = [
+        'date',
+        'datetime',
+        'custom_datetime',
+        'immutable_date',
+        'immutable_datetime',
+        'immutable_custom_datetime',
+    ];
+
+    /** A date with a time and a time zone, given as an offset or by name. */
+    private const string DATE_WITH_TIMEZONE = '/^\s*[1-9]\d{3}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?\s*([+-][\d:]+|[A-Z][A-Z_\/-]*)\s*$/i';
+
     /**
      * Apply a plain value, a list, or a map of operators to operands.
      *
      * @param list<string> $allowed
      */
-    public static function apply(Builder $query, string $column, array $allowed, mixed $value): void
+    public static function apply(Builder $query, Model $model, string $column, array $allowed, mixed $value): void
     {
+        if (self::isDate($model, Str::afterLast($column, '.'))) {
+            $value = self::toAppTimezone($value);
+        }
+
         if (! is_array($value)) {
             self::equals($query, $column, $value);
 
@@ -89,6 +109,51 @@ final class ColumnCondition
         }
 
         return $values;
+    }
+
+    /** Determine whether the model keeps dates in the column. */
+    private static function isDate(Model $model, string $column): bool
+    {
+        return in_array($column, [$model->getCreatedAtColumn(), $model->getUpdatedAtColumn()], true)
+            || $model->hasCast($column, self::DATE_CASTS);
+    }
+
+    /** Move the dates that name a time zone to the one of the application. */
+    private static function toAppTimezone(mixed $value): mixed
+    {
+        if (is_array($value)) {
+            return array_map(self::toAppTimezone(...), $value);
+        }
+
+        if (! is_string($value)) {
+            return $value;
+        }
+
+        if (str_contains($value, ',')) {
+            return implode(',', array_map(self::toAppTimezone(...), explode(',', $value)));
+        }
+
+        if (! self::hasTimezone($value)) {
+            return $value;
+        }
+
+        $date = Carbon::parse($value)->setTimezone(date_default_timezone_get());
+
+        return $date->format($date->micro === 0 ? 'Y-m-d H:i:s' : 'Y-m-d H:i:s.u');
+    }
+
+    /** Determine whether the value is an existing date that names an existing time zone. */
+    private static function hasTimezone(string $value): bool
+    {
+        if (! preg_match(self::DATE_WITH_TIMEZONE, $value)) {
+            return false;
+        }
+
+        $date = date_parse($value);
+
+        return $date['is_localtime']
+            && $date['error_count'] === 0
+            && checkdate($date['month'], $date['day'], $date['year']);
     }
 
     /** The word `null` stands for a missing value. */

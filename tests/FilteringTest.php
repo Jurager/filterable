@@ -16,6 +16,7 @@ use Jurager\Filterable\Filter;
 use Jurager\Filterable\Tests\Fixtures\Category;
 use Jurager\Filterable\Tests\Fixtures\Post;
 use Jurager\Filterable\Tests\Fixtures\Tag;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 class FilteringTest extends TestCase
 {
@@ -127,6 +128,125 @@ class FilteringTest extends TestCase
 
         $this->assertSame(['Beta Book'], $null->all());
         $this->assertSame(['Alpha Phone', 'Gamma Gadget'], $notNull->all());
+    }
+
+    public static function sameMoments(): array
+    {
+        return [
+            'without a time zone' => ['2026-12-23 12:38:35', '2026-12-23 12:00:00', '2026-12-23 13:00:00'],
+            'in UTC'              => ['2026-12-23T12:38:35Z', '2026-12-23T12:00:00Z', '2026-12-23T13:00:00Z'],
+            'with an offset'      => ['2026-12-23T17:38:35+05:00', '2026-12-23T17:00:00+05:00', '2026-12-23T18:00:00+05:00'],
+        ];
+    }
+
+    #[DataProvider('sameMoments')]
+    public function test_a_date_selects_the_same_in_any_time_zone(string $moment, string $from, string $to): void
+    {
+        Post::where('title', 'Alpha Phone')->update(['published_at' => '2026-12-23 12:38:35']);
+        Post::where('title', 'Gamma Gadget')->update(['published_at' => '2026-12-23 17:38:35']);
+
+        $select = static fn (mixed $condition): array => Post::query()->filter(['published_at' => $condition])->orderBy('title')->pluck('title')->all();
+
+        $this->assertSame(['Alpha Phone'], $select($moment));
+        $this->assertSame(['Alpha Phone'], $select([$moment]));
+        $this->assertSame(['Alpha Phone'], $select(['eq' => $moment]));
+        $this->assertSame(['Gamma Gadget'], $select(['ne' => $moment]));
+        $this->assertSame(['Gamma Gadget'], $select(['gt' => $moment]));
+        $this->assertSame(['Alpha Phone', 'Gamma Gadget'], $select(['gte' => $moment]));
+        $this->assertSame([], $select(['lt' => $moment]));
+        $this->assertSame(['Alpha Phone'], $select(['lte' => $moment]));
+        $this->assertSame(['Alpha Phone'], $select(['in' => [$from, $moment]]));
+        $this->assertSame(['Alpha Phone'], $select(['in' => "{$from},{$moment}"]));
+        $this->assertSame(['Gamma Gadget'], $select(['nin' => [$from, $moment]]));
+        $this->assertSame(['Alpha Phone'], $select(['between' => [$from, $to]]));
+        $this->assertSame(['Alpha Phone'], $select(['between' => "{$from}, {$to}"]));
+        $this->assertSame(['Gamma Gadget'], $select(['not_between' => [$from, $to]]));
+    }
+
+    public static function datesWithTimeZone(): array
+    {
+        return [
+            'an offset'                 => ['2026-12-23T17:38:35+05:00', '2026-12-23 12:38:35'],
+            'an offset without a colon' => ['2026-12-23 17:38:35 +0500', '2026-12-23 12:38:35'],
+            'UTC'                       => ['2026-12-23T12:38:35Z', '2026-12-23 12:38:35'],
+            'a name'                    => ['2026-12-23 17:38:35 Asia/Tashkent', '2026-12-23 12:38:35'],
+            'no seconds'                => ['2026-12-23T17:38+05:00', '2026-12-23 12:38:00'],
+            'a fraction of a second'    => ['2026-12-23T17:38:35.250+05:00', '2026-12-23 12:38:35.250000'],
+            'the end of a day'          => ['2026-12-23T24:00:00+05:00', '2026-12-23 19:00:00'],
+        ];
+    }
+
+    #[DataProvider('datesWithTimeZone')]
+    public function test_a_date_with_a_time_zone_is_moved_to_the_one_of_the_application(string $sent, string $compared): void
+    {
+        $this->assertSame([$compared], Post::query()->filter(['published_at' => ['gte' => $sent]])->getBindings());
+    }
+
+    public function test_the_time_zone_of_the_application_may_differ_from_utc(): void
+    {
+        date_default_timezone_set('Asia/Tashkent');
+
+        $this->assertSame(['2026-12-23 17:38:35'], Post::query()->filter(['published_at' => ['gte' => '2026-12-23T12:38:35Z']])->getBindings());
+    }
+
+    public static function datesComparedAsSent(): array
+    {
+        return [
+            'a date'                       => ['2026-12-23'],
+            'a date and time'              => ['2026-12-23 12:00:00'],
+            'a 12-hour time'               => ['2026-12-23 05:38:35 PM'],
+            'not a date'                   => ['abc'],
+            'a time left out'              => ['2026-12-23T'],
+            'a day that does not exist'    => ['2026-02-30T00:00:00+05:00'],
+            'an hour that does not exist'  => ['2026-12-23T25:00:00+05:00'],
+            'a zone that does not exist'   => ['2026-12-23 17:38:35 Mars/Base'],
+            'an offset without its plus'   => ['2026-12-23T17:38:35 05:00'],
+            'text after the time zone'     => ['2026-12-23T17:38:35+05:00 abc'],
+            'the year zero in UTC'         => ['0001-01-01T00:00:00+05:00'],
+        ];
+    }
+
+    #[DataProvider('datesComparedAsSent')]
+    public function test_a_date_without_a_time_zone_or_an_unreadable_one_is_compared_as_sent(string $sent): void
+    {
+        $this->assertSame([$sent], Post::query()->filter(['published_at' => ['gte' => $sent]])->getBindings());
+    }
+
+    public static function dateColumns(): array
+    {
+        return [
+            'of the model'  => ['created_at', '"created_at"'],
+            'of a relation' => ['labels.created_at', '"tags"."created_at"'],
+            'of a pivot'    => ['labels.pivot.created_at', '"post_tag"."created_at"'],
+        ];
+    }
+
+    #[DataProvider('dateColumns')]
+    public function test_timestamps_are_dates_without_a_cast(string $field, string $column): void
+    {
+        $sql = Post::query()->filter([$field => ['gte' => '2026-12-23T17:38:35+05:00']])->toRawSql();
+
+        $this->assertStringContainsString("{$column} >= '2026-12-23 12:38:35'", $sql);
+    }
+
+    public static function dateCasts(): array
+    {
+        return [['date'], ['datetime'], ['immutable_date'], ['immutable_datetime'], ['datetime:Y-m-d'], ['immutable_datetime:Y-m-d']];
+    }
+
+    #[DataProvider('dateCasts')]
+    public function test_every_date_cast_makes_a_column_a_date(string $cast): void
+    {
+        $query = (new Post())->mergeCasts(['published_at' => $cast])->newQuery();
+
+        $this->assertSame(['2026-12-23 12:38:35'], $query->filter(['published_at' => ['gte' => '2026-12-23T17:38:35+05:00']])->getBindings());
+    }
+
+    public function test_a_date_in_a_text_column_is_compared_as_sent(): void
+    {
+        Post::create(['title' => '2026-12-23T17:38:35+05:00']);
+
+        $this->assertSame(1, Post::query()->filter(['title' => '2026-12-23T17:38:35+05:00'])->count());
     }
 
     public function test_relation_dot_filter(): void
