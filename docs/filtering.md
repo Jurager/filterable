@@ -106,7 +106,7 @@ This applies to `created_at`, `updated_at` and the fields with a date cast. A da
 
 ## Value Types
 
-Values are not checked against column types before the query runs. When PostgreSQL rejects a value sent in `filter` — a word for a number, an unreadable date, a number out of range — the response is HTTP 400 instead of 500. Database errors not caused by a filter value are left as they are. Other databases coerce such values silently.
+Values are not checked against column types before the query runs. When PostgreSQL rejects a value sent in `filter` — a word for a number, an unreadable date, an unknown time zone, a number out of range — the response is HTTP 400 instead of 500. Database errors not caused by a filter value are left as they are. Other databases coerce such values silently.
 
 ## Limits
 

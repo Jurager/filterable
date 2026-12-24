@@ -19,7 +19,7 @@ final class InvalidValueException extends FilterableException
     /** Replace a database error caused by a value of the request's filter; any other stays as it is. */
     public static function fromDatabase(PDOException $e): PDOException|self
     {
-        if (! $e instanceof QueryException || ! in_array((string) $e->getCode(), ['22P02', '22007', '22008', '22003'], true)) {
+        if (! $e instanceof QueryException || ! in_array((string) $e->getCode(), ['22P02', '22007', '22008', '22009', '22003', '22023'], true)) {
             return $e;
         }
 

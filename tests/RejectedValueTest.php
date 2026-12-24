@@ -33,6 +33,8 @@ class RejectedValueTest extends TestCase
             'a value of the filter' => ['22P02', 'filter[id]=abc', 400],
             'one value of a list' => ['22P02', 'filter[id][in]=5,abc', 400],
             'a value inside a group' => ['22007', 'filter[or][0][created_at][gte]=abc', 400],
+            'an unknown time zone' => ['22023', 'filter[created_at][gte]=abc', 400],
+            'a time zone offset out of range' => ['22009', 'filter[created_at][gte]=abc', 400],
             'a value the filter did not send' => ['22P02', 'filter[id]=5', 500],
             'a request without a filter' => ['22P02', 'page=1', 500],
             'another database error' => ['23505', 'filter[id]=abc', 500],
