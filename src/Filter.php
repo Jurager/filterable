@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Jurager\Filterable;
 
 use Jurager\Filterable\Exceptions\InvalidEncodingException;
+use Jurager\Filterable\Exceptions\MixedConditionException;
 use Jurager\Filterable\Support\FilterOperator;
 
 /** The conditions of a request filter, by dotted field path. */
@@ -105,11 +106,18 @@ final readonly class Filter
         foreach ($values as $key => $value) {
             $path = $prefix === '' ? $key : "{$prefix}.{$key}";
 
-            if (is_string($path) && is_array($value) && ! array_is_list($value) && ! self::isOperatorMap($value)) {
-                $result = array_replace($result, self::flatten($value, $path));
-            } else {
+            if (! is_string($path) || ! is_array($value) || array_is_list($value) || self::isOperatorMap($value)) {
                 $result[$path] = $value;
+
+                continue;
             }
+
+            // Read as a path, the operators would become unknown fields and their conditions would be dropped.
+            if (self::hasOperator($value)) {
+                throw new MixedConditionException();
+            }
+
+            $result = array_replace($result, self::flatten($value, $path));
         }
 
         return $result;
@@ -137,5 +145,10 @@ final readonly class Filter
     private static function isOperatorMap(array $value): bool
     {
         return $value !== [] && array_all($value, static fn (mixed $_, int|string $key): bool => FilterOperator::fromAlias((string) $key) !== null);
+    }
+
+    private static function hasOperator(array $value): bool
+    {
+        return array_any($value, static fn (mixed $_, int|string $key): bool => FilterOperator::fromAlias((string) $key) !== null);
     }
 }

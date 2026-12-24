@@ -45,6 +45,13 @@ filter[included][prices][price_type_id][in]=1   →  filter[included.prices.pric
 
 A bracket segment named after an [operator](filtering.md#supported-operators) is read as that operator, so use the dot form for a relation or column with such a name. When a request names the same path in both forms, the one that comes later replaces the earlier one.
 
+A condition that mixes operators with nested fields returns HTTP 400, because neither reading of it is certain:
+
+```
+filter[category][in]=1&filter[category][name]=phones      →  400
+filter[category][in]=1&filter[category.name]=phones       →  both conditions apply
+```
+
 ## Pivot Columns
 
 For many-to-many relations, filter on pivot table columns by including `pivot` in the path:

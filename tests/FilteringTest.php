@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\DB;
 use Jurager\Filterable\Exceptions\InvalidBetweenOperandException;
 use Jurager\Filterable\Exceptions\InvalidEncodingException;
+use Jurager\Filterable\Exceptions\MixedConditionException;
 use Jurager\Filterable\Exceptions\OperatorNotAllowedException;
 use Jurager\Filterable\Exceptions\TooManyFiltersException;
 use Jurager\Filterable\Exceptions\TooManyValuesException;
@@ -366,6 +367,22 @@ class FilteringTest extends TestCase
             'id'                   => ['in' => ['1', '2']],
             'sku'                  => ['a', 'b'],
         ], $parsed->conditions);
+    }
+
+    public static function mixedConditions(): array
+    {
+        return [
+            'a condition' => [['status' => ['eq' => 'active', 'archived' => '1']]],
+            'a condition inside a group' => [['or' => [['status' => ['eq' => 'active', 'archived' => '1']]]]],
+        ];
+    }
+
+    #[DataProvider('mixedConditions')]
+    public function test_a_condition_mixing_operators_with_nested_fields_throws(array $filter): void
+    {
+        $this->expectException(MixedConditionException::class);
+
+        Filter::parse($filter);
     }
 
     public function test_or_group(): void
