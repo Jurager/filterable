@@ -49,6 +49,8 @@ protected array $filterable = [
 
 A request may only use the operators declared for that field. Any other operator returns HTTP 400.
 
+The primary key needs no declaration: it always accepts `eq`, `in` and `nin`, besides the operators declared for it.
+
 ## OR Groups
 
 To apply conditions with OR logic, send filters under `filter[or]`:

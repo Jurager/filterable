@@ -12,7 +12,7 @@ use Jurager\Filterable\Filterable;
 trait HasFilterable
 {
     /**
-     * Get the operators of every field a request may filter by, or `boolean`.
+     * Get the operators of every field a request may filter by, or `boolean`; the key is always one of them.
      *
      * @return array<string, list<string>|string>
      */
@@ -23,6 +23,10 @@ trait HasFilterable
         foreach ($this->filterableProperty('filterable') as $field => $operators) {
             is_int($field) ? $fields[$operators] = ['eq'] : $fields[$field] = $operators;
         }
+
+        $key = $this->getKeyName();
+
+        $fields[$key] = array_values(array_unique([...(array) ($fields[$key] ?? []), 'eq', 'in', 'nin']));
 
         return $fields;
     }

@@ -17,6 +17,7 @@ use Jurager\Filterable\Filter;
 use Jurager\Filterable\Tests\Fixtures\Category;
 use Jurager\Filterable\Tests\Fixtures\Post;
 use Jurager\Filterable\Tests\Fixtures\Tag;
+use Jurager\Filterable\Tests\Fixtures\TreeCategory;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 class FilteringTest extends TestCase
@@ -91,6 +92,22 @@ class FilteringTest extends TestCase
 
         $this->assertSame(['Alpha Phone', 'Gamma Gadget'], $in->all());
         $this->assertSame(['Alpha Phone', 'Gamma Gadget'], $nin->all());
+    }
+
+    public function test_the_key_is_filterable_without_being_declared(): void
+    {
+        $beta = Post::query()->where('title', 'Beta Book')->value('id');
+
+        $only    = Post::query()->filter(['id' => ['in' => [$beta]]])->pluck('title');
+        $without = Post::query()->filter(['id' => ['nin' => (string) $beta]])->pluck('title')->sort()->values();
+
+        $this->assertSame(['Beta Book'], $only->all());
+        $this->assertSame(['Alpha Phone', 'Gamma Gadget'], $without->all());
+    }
+
+    public function test_the_key_keeps_the_operators_declared_for_it(): void
+    {
+        $this->assertSame(['in', 'tree', 'eq', 'nin'], (new TreeCategory())->filterableFields()['id']);
     }
 
     public function test_comparison_operators(): void
